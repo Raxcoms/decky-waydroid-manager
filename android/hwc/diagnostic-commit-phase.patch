@@ -1,0 +1,30 @@
+diff --git a/hwcomposer/hwcomposer.cpp b/hwcomposer/hwcomposer.cpp
+index 2ea03b9..728292b 100644
+--- a/hwcomposer/hwcomposer.cpp
++++ b/hwcomposer/hwcomposer.cpp
+@@ -603,6 +603,25 @@ static int hwc_set(struct hwc_composer_device_1* dev,size_t numDisplays,
+ 
+     mode->post_processing(pdev, contents);
+ 
++    // Diagnostic: hold the commit until a fixed phase after the last measured vblank.
++    int hold_phase = property_get_int32("waydroid.commit_phase_us", 0);
++    int64_t vblank = pdev->last_vsync_ns.load();
++    if (hold_phase > 0 && vblank > 0) {
++        int64_t period = pdev->observed_period_ns.load();
++        if (period <= 0)
++            period = pdev->vsync_period_ns;
++        timespec rt;
++        clock_gettime(CLOCK_MONOTONIC, &rt);
++        int64_t now = int64_t(rt.tv_sec) * 1000000000LL + rt.tv_nsec;
++        if (now > vblank) {
++            int64_t target = vblank + (now - vblank) / period * period + int64_t(hold_phase) * 1000;
++            if (target > now && target - now < period) {
++                timespec deadline {target / 1000000000LL, target % 1000000000LL};
++                while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, nullptr) == EINTR) {}
++            }
++        }
++    }
++
+     for (auto& [key, window] : pdev->display->windows) {
+         if (window->input_region) {
+             wl_surface_set_input_region(window->surface, window->input_region);
