@@ -100,6 +100,7 @@ class LaunchFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.plugin.overlay.acquire.call_args.args[1])
         self.assertEqual(set(self.plugin.overlay.acquire.call_args.args[0]),
                          {session.PROVIDER_PATH, f"vendor/{session.HWC_PATH}", "vendor/lib64/libhwc2on1adapter.so"})
+        self.assertTrue(self.plugin.overlay.acquire.call_args.kwargs["native"])
         self.plugin.control.identify_launch.assert_not_called()
         self.plugin.policy = Mock()
         with patch.object(session, "session_uses_socket", return_value=True):
@@ -158,6 +159,7 @@ class LaunchFeatureTests(unittest.IsolatedAsyncioTestCase):
               patch.object(session, "select_native", return_value=native)):
             await self.plugin.start(self.launch, True)
         self.assertEqual(self.plugin.overlay.acquire.call_args.args[0], {session.PROVIDER_PATH: Path("provider.apk")})
+        self.assertFalse(self.plugin.overlay.acquire.call_args.kwargs["native"])
         self.assertFalse(self.plugin.capable)
         self.assertFalse(self.plugin.native_display)
 

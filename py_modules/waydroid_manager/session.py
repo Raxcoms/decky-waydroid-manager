@@ -125,7 +125,8 @@ class LaunchSession:
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 self.services.logger.info("Audio extension unavailable for this session: %s", error)
             await complete_thread(self.overlay.acquire, files, external_relay,
-                                  self.services.run, launch.display, density_reference=density_reference)
+                                  self.services.run, launch.display, density_reference=density_reference,
+                                  native=native_display)
             capable = external_relay is not None
             self.capable = capable
             self.native_display = native_display

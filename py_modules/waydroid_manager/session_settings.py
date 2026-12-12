@@ -6,6 +6,10 @@ import re
 
 EXTERNAL_PROPERTY = "waydroid.wayland_display_ext"
 EXTERNAL_SOCKET = "wayland-1"
+FRAMEBUFFER_PROPERTY = "ro.surface_flinger.max_frame_buffer_acquired_buffers"
+# Without sw_sync the composer cannot return release fences, so SurfaceFlinger can draw
+# into a target Gamescope still holds. Enough targets keep reuse past what it can hold.
+NATIVE_FRAMEBUFFERS = 5
 
 
 def external_mount(socket: Path) -> bytes:
@@ -41,18 +45,26 @@ def _read(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def session_configuration(config_dir: Path, external: Path | None) -> dict[Path, bytes]:
+def _configured(content: bytes, name: str) -> bool:
+    return re.search(rb"(?m)^\s*" + re.escape(name.encode()) + rb"\s*=", content) is not None
+
+
+def session_configuration(config_dir: Path, external: Path | None, native: bool = False) -> dict[Path, bytes]:
     base_path = config_dir / "waydroid_base.prop"
     base = _read(base_path)
-    if re.search(rb"(?m)^\s*waydroid\.wayland_display_ext\s*=", base):
+    if _configured(base, EXTERNAL_PROPERTY):
         raise RuntimeError("Waydroid's external display property is already configured")
-    if external is None:
-        return {}
-    config = config_dir / "lxc/waydroid/config"
-    settings = config_dir / "waydroid.cfg"
-    return {
-        config: _read(config).rstrip(b"\n") + b"\n" + external_mount(external),
-        settings: external_settings(_read(settings)),
-        base_path: base.rstrip(b"\n") + f"\n{EXTERNAL_PROPERTY}={EXTERNAL_SOCKET}\n".encode()
-            + b"waydroid.external_display_active=0\nwaydroid.external_display_visible=0\n",
-    }
+    properties = ""
+    if native and not _configured(base, FRAMEBUFFER_PROPERTY):
+        properties += f"{FRAMEBUFFER_PROPERTY}={NATIVE_FRAMEBUFFERS}\n"
+    contents = {}
+    if external is not None:
+        config = config_dir / "lxc/waydroid/config"
+        settings = config_dir / "waydroid.cfg"
+        contents[config] = _read(config).rstrip(b"\n") + b"\n" + external_mount(external)
+        contents[settings] = external_settings(_read(settings))
+        properties += (f"{EXTERNAL_PROPERTY}={EXTERNAL_SOCKET}\n"
+                       "waydroid.external_display_active=0\nwaydroid.external_display_visible=0\n")
+    if properties:
+        contents[base_path] = base.rstrip(b"\n") + b"\n" + properties.encode()
+    return contents

@@ -70,7 +70,7 @@ class RuntimeDisplayLease:
                                         str(existing)], env=clean_env(), timeout=5)
 
     def acquire(self, files: dict[str, Path], external: Path | None, run, display: Path,
-                *, density_reference: tuple[int, int, int] | None = None) -> None:
+                *, density_reference: tuple[int, int, int] | None = None, native: bool = False) -> None:
         from .image_files import extract
         from .session_settings import session_configuration
 
@@ -103,7 +103,7 @@ class RuntimeDisplayLease:
             installed_overlay = self.config_dir / "overlay"
             if not installed_overlay.is_dir() or installed_overlay.is_symlink():
                 raise RuntimeError("Waydroid's overlay directory is unavailable")
-            contents = session_configuration(self.config_dir, external)
+            contents = session_configuration(self.config_dir, external, native)
             for index, (target, content) in enumerate(contents.items()):
                 if target.is_symlink() or not target.is_file():
                     raise RuntimeError(f"Waydroid configuration is not a regular file: {target}")
