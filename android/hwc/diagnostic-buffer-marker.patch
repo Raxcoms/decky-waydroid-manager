@@ -1,0 +1,66 @@
+diff --git a/hwcomposer/hwcomposer.cpp b/hwcomposer/hwcomposer.cpp
+index 2ea03b9..b7508b7 100644
+--- a/hwcomposer/hwcomposer.cpp
++++ b/hwcomposer/hwcomposer.cpp
+@@ -410,6 +410,8 @@ static int apply_hwc_layer_to_surface_context(waydroid_hwc_composer_device_1 *pd
+         // Attaching again could pair this use with a release event already queued
+         hwc_layer->releaseFenceFd = buf->current_release_fence();
+     } else {
++        if (hwc_layer->compositionType == HWC_FRAMEBUFFER_TARGET)
++            debug_marker("wd_fb id=%u held=%d disp=%d", buf->id, buf->in_use() ? 1 : 0, display != pdev->display);
+         hwc_layer->releaseFenceFd = buf->next_release_fence();
+         if (hwc_layer->releaseFenceFd < 0 && buf->release_timeline >= 0)
+             return -1;
+diff --git a/hwcomposer/wayland-hwc.cpp b/hwcomposer/wayland-hwc.cpp
+index b096860..285e62d 100644
+--- a/hwcomposer/wayland-hwc.cpp
++++ b/hwcomposer/wayland-hwc.cpp
+@@ -43,6 +43,7 @@
+ #include <signal.h>
+ #include <time.h>
+ #include <fcntl.h>
++#include <stdarg.h>
+ #include <getopt.h>
+ #include <errno.h>
+ #include <linux/input.h>
+@@ -98,12 +99,28 @@ void track_buffer_release(buffer *buf, struct display *owner) {
+     released_buffers[buf->wl_buffer] = buf;
+ }
+ 
++// Diagnostic: buffer events in the kernel trace, enabled with waydroid.debug_marker.
++void debug_marker(const char *format, ...) {
++    static int fd = property_get_bool("waydroid.debug_marker", false) ?
++            open("/sys/kernel/tracing/trace_marker", O_WRONLY | O_CLOEXEC) : -1;
++    if (fd < 0)
++        return;
++    char line[96];
++    va_list args;
++    va_start(args, format);
++    int size = vsnprintf(line, sizeof(line), format, args);
++    va_end(args);
++    if (size > 0)
++        write(fd, line, std::min<size_t>(size, sizeof(line) - 1));
++}
++
+ void buffer_released(struct wl_buffer *wl_buffer) {
+     std::lock_guard<std::mutex> lock(release_mutex);
+     auto it = released_buffers.find(wl_buffer);
+     if (it == released_buffers.end())
+         return;
+     buffer *buf = it->second;
++    debug_marker("wd_rel id=%u pending=%u", buf->id, buf->release_state.in_use() ? 1u : 0u);
+     unsigned pending = buf->release_state.release();
+     if (pending && buf->release_timeline >= 0)
+         sw_sync_timeline_inc(buf->release_timeline, pending);
+diff --git a/hwcomposer/wayland-hwc.h b/hwcomposer/wayland-hwc.h
+index 0643009..e0a73de 100644
+--- a/hwcomposer/wayland-hwc.h
++++ b/hwcomposer/wayland-hwc.h
+@@ -152,6 +152,7 @@ struct buffer {
+ void track_buffer_release(buffer *buf, struct display *owner);
+ void release_display_buffers(struct display *owner);
+ void buffer_released(struct wl_buffer *wl_buffer);
++void debug_marker(const char *format, ...);
+ void retire_buffers(struct display *d);
+ void purge_retired_buffers(struct display *d);
+ 
