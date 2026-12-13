@@ -7,7 +7,12 @@ from pathlib import Path
 import re
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
+
+
+RETRY_DELAYS = (5, 15, 45, 90)
 
 
 def file_digest(path: Path) -> str:
@@ -33,6 +38,24 @@ def archive_digest(path: Path) -> str:
     return checksum.hexdigest()
 
 
+def download(url: str, target: Path, sleep=time.sleep) -> None:
+    # Source hosts such as googlesource rate limit archive requests with temporary errors.
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response, target.open("wb") as output:
+                while block := response.read(1024 * 1024):
+                    output.write(block)
+            return
+        except urllib.error.HTTPError as error:
+            if delay is None or (error.code != 429 and error.code < 500):
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if delay is None:
+                raise
+        print(f"Download failed, retrying in {delay}s: {url}", flush=True)
+        sleep(delay)
+
+
 def fetch(entry: dict, cache: Path) -> Path:
     expected = entry.get("treeSha256", entry.get("sha256", ""))
     digest = archive_digest if "treeSha256" in entry else file_digest
@@ -46,9 +69,7 @@ def fetch(entry: dict, cache: Path) -> Path:
         with tempfile.NamedTemporaryFile(dir=cache, suffix=".part", delete=False) as file:
             temporary = Path(file.name)
         try:
-            with urllib.request.urlopen(entry["url"], timeout=60) as response, temporary.open("wb") as output:
-                while block := response.read(1024 * 1024):
-                    output.write(block)
+            download(entry["url"], temporary)
             if digest(temporary) != expected:
                 raise RuntimeError(f"Dependency checksum mismatch: {entry['name']}")
             temporary.replace(archive)
