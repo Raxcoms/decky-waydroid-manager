@@ -216,8 +216,28 @@
       "file": "android/hwc/adapter-locking.patch"
     },
     {
+      "project": "hardware/waydroid",
+      "file": "android/hwc/buffer-submission.patch"
+    },
+    {
+      "project": "hardware/waydroid",
+      "file": "android/hwc/buffer-import.patch"
+    },
+    {
+      "project": "hardware/waydroid",
+      "file": "android/hwc/presentation-timing.patch"
+    },
+    {
+      "project": "hardware/waydroid",
+      "file": "android/hwc/adaptive-presentation.patch"
+    },
+    {
       "project": "system/tools/hidl",
       "file": "android/native/host-tools.patch"
+    },
+    {
+      "project": "hardware/waydroid",
+      "file": "android/hwc/buffer-cache.patch"
     }
   ]
 }

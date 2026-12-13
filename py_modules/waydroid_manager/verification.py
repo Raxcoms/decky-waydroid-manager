@@ -8,6 +8,7 @@ import time
 
 from .container import container_identity
 from .guest import run_dex
+from .input_guard import guard_guest_input
 from .packages import check_result
 from .proc import clean_env
 
@@ -31,7 +32,8 @@ def active_install_sessions(dump: str) -> set[str]:
             and re.search(r"\b(?:mDestroyed=false|mStageDirInUse=true)\b", details)}
 
 
-def verification_id(dump: str, session: str, provider: str, active_sessions: set[str]) -> int | None:
+def verification_id(dump: str, session: str, provider: str, active_sessions: set[str],
+                    *, observed: int | None = None) -> int | None:
     requests, completed = set(), set()
     for record in dump.split("BroadcastRecord{")[1:]:
         if not re.search(r"caller=android [^\n]*\buid=1000\b", record):
@@ -56,8 +58,14 @@ def verification_id(dump: str, session: str, provider: str, active_sessions: set
     owned = {item[1] for item in pending if item[0] == session and item[2] == "0"}
     if len(owned) > 1:
         raise RuntimeError("ANDROID_VERIFICATION_AMBIGUOUS")
-    # A verifier can handle other installers too. Ask only when this is its sole pending request.
-    return next(iter(owned)) if owned and len(pending) == 1 else None
+    if observed is not None:
+        if session not in active_sessions or observed in completed or (owned and observed not in owned):
+            return None
+        if any(item[1] == observed and item != (session, observed, "0") for item in requests):
+            return None
+        # Broadcast history can rotate while the user answers. Keep the proven session binding.
+        return observed
+    return next(iter(owned)) if owned else None
 
 
 class InstallVerification:
@@ -76,12 +84,16 @@ class InstallVerification:
         provider = re.search(r"^\s*Required: ([\w.]+) \(uid=(\d+)\)", configured, re.MULTILINE)
         return (provider[1], provider[2]) if provider else None
 
-    def pending_request(self, provider: str, *, allow_other_sessions: bool = False) -> int | None:
+    def pending_request(self, provider: str, *, allow_other_sessions: bool = False,
+                        observed: int | None = None) -> int | None:
         active = active_install_sessions(self.android("dumpsys", "package", "installs"))
         if self.session not in active:
+            if observed is not None:
+                logging.getLogger(__name__).warning("Android install session %s is no longer active", self.session)
             return None
         sessions = {self.session} if allow_other_sessions else active
-        return verification_id(self.android("dumpsys", "activity", "broadcasts"), self.session, provider, sessions)
+        return verification_id(self.android("dumpsys", "activity", "broadcasts"), self.session, provider, sessions,
+                               observed=observed)
 
     def warning_pending(self) -> bool:
         provider = self.configured_provider()
@@ -95,20 +107,32 @@ class InstallVerification:
 
     def respond(self, approved: bool) -> None:
         if self.request is None or self.provider is None:
+            logging.getLogger(__name__).warning("Android install approval has no observed verification request")
             raise RuntimeError("ANDROID_VERIFICATION_UNAVAILABLE")
         request, provider = self.request, self.provider
         if not self.identity or container_identity() != self.identity:
             raise RuntimeError("WAYDROID_NOT_RUNNING")
         # Android may change focus while the Decky confirmation is open.
-        if self.configured_provider() != provider or self.pending_request(provider[0]) != request:
+        current = self.configured_provider()
+        if current != provider:
+            logging.getLogger(__name__).warning("Android install verifier changed: expected %s, found %s", provider, current)
+            raise RuntimeError("ANDROID_VERIFICATION_UNAVAILABLE")
+        pending = self.pending_request(provider[0], observed=request)
+        if pending != request:
+            logging.getLogger(__name__).warning("Android verification request changed for session %s: expected %s, found %s",
+                                              self.session, request, pending)
             raise RuntimeError("ANDROID_VERIFICATION_UNAVAILABLE")
         self.send_response(request, provider[1], approved)
+
+    def input_guard(self):
+        return guard_guest_input(self.run, self.helper, container_identity, self.identity)
 
     def reject_pending(self) -> None:
         provider = self.configured_provider()
         if provider:
             # A timeout can reject its own request even when another install is waiting.
-            request = self.pending_request(provider[0], allow_other_sessions=True)
+            observed = self.request if self.provider == provider else None
+            request = self.pending_request(provider[0], allow_other_sessions=True, observed=observed)
             if request is not None:
                 self.send_response(request, provider[1], False)
 
@@ -125,6 +149,13 @@ class InstallVerification:
 
 
 def commit_install(command: list[str], verifier, confirm, timeout: float = 300) -> str:
+    with verifier.input_guard() as guard_active:
+        if not guard_active():
+            raise RuntimeError("Android input guard stopped before installation started")
+        return _commit_install(command, verifier, confirm, guard_active, timeout)
+
+
+def _commit_install(command, verifier, confirm, guard_active, timeout):
     process = subprocess.Popen(command, env=clean_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True, start_new_session=True)
     deadline = time.monotonic() + timeout
@@ -133,6 +164,8 @@ def commit_install(command: list[str], verifier, confirm, timeout: float = 300) 
     succeeded = False
     try:
         while True:
+            if not guard_active():
+                raise RuntimeError("Android input guard stopped before installation completed")
             try:
                 output, _ = process.communicate(timeout=1)
                 output = output.strip()
@@ -146,7 +179,9 @@ def commit_install(command: list[str], verifier, confirm, timeout: float = 300) 
                     raise RuntimeError("PACKAGE_INSTALL_TIMEOUT")
                 if process.poll() is None and not asked and verifier.warning_pending():
                     asked = True
-                    approved = confirm(lambda: process.poll() is None)
+                    approved = confirm(lambda: process.poll() is None and guard_active())
+                    if not guard_active():
+                        raise RuntimeError("Android input guard stopped before verification completed")
                     if approved is not None and process.poll() is None:
                         verifier.respond(approved)
                         responded = True

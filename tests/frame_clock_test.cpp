@@ -36,4 +36,57 @@ int main() {
     assert(arbitrary.consume(period * 5 + 12345) == period * 5);
     assert(arbitrary.deadline(period * 5 + 12345, period) == period * 6);
     assert(arbitrary.deadline(period * 6, 25000000) == period * 6 + 25000000);
+
+    // Estimate the display period from presentations, including missed frames.
+    waydroid_manager::RefreshEstimator refresh;
+    const int64_t reported = 1000000000LL / 120;
+    const int64_t measured = reported - 4000;
+    int64_t time = 1000000000LL;
+    assert(refresh.observe(time, reported) == 0);
+    for (int i = 0; i < 130; ++i) {
+        time += measured * (i % 20 == 0 ? 2 : 1);
+        refresh.observe(time, reported);
+    }
+    assert(refresh.observe(time, reported) == measured);
+    assert(refresh.observe(time + 10000000000LL, reported) == measured);
+    assert(refresh.observe(time + 11000000000LL, 1000000000LL / 60) == 0);
+
+    FrameClock adjusted;
+    const auto initial = adjusted.deadline(time, reported);
+    assert(adjusted.deadline(time, measured) == initial);
+    assert(adjusted.consume(initial) == initial);
+    assert(adjusted.deadline(initial, measured) == initial + measured);
+    FrameClock late;
+    const int64_t late_period = 1000000;
+    const int64_t late_deadline = late.deadline(time, late_period);
+    const int64_t late_presented = late_deadline + late_period * 9 / 10;
+    late.align(late_presented, late_presented);
+    assert(late.deadline(late_presented, late_period) == late_deadline - late_period / 16);
+
+    // A nominal 120 Hz panel runs slightly slow and starts half a cycle out of phase.
+    FrameClock locked;
+    const int64_t nominal = 1000000000LL / 120;
+    const int64_t host = nominal + 1000;
+    const int64_t origin = 1000000000LL;
+    int64_t now = origin + nominal / 2;
+    int64_t previous = now;
+    for (int i = 0; i < 2000; ++i) {
+        auto next = locked.deadline(now, nominal);
+        auto latest = origin + ((now - origin) / host) * host;
+        locked.align(now, latest);
+        next = locked.deadline(now, nominal);
+        locked.align(now, latest);  // duplicate feedback from the same commit
+        locked.align(now, now + host);
+        locked.align(now, now - 3 * host);
+        assert(locked.deadline(now, nominal) == next);
+        assert(next - previous >= nominal - nominal / 16);
+        assert(next - previous <= nominal + nominal / 16);
+        if (i > 16) {
+            int64_t phase = (next - origin) % host;
+            assert(std::min(phase, host - phase) <= host - nominal);
+        }
+        now = next + 10000;
+        assert(locked.consume(now) == next);
+        previous = next;
+    }
 }

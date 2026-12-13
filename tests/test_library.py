@@ -46,6 +46,35 @@ class LibraryTests(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
+    def test_cancelled_install_holds_package_lock_until_cleanup_finishes(self):
+        started, finish = threading.Event(), threading.Event()
+
+        def install(value):
+            started.set()
+            self.assertTrue(finish.wait(5))
+
+        async def exercise():
+            self.plugin._package_lock = asyncio.Lock()
+            self.plugin._install_package = install
+            self.plugin._run = Mock()
+            task = asyncio.create_task(self.plugin.install_package("game.apk"))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                task.cancel()
+                stop = asyncio.create_task(self.plugin.stop_service())
+                await asyncio.sleep(0)
+                self.plugin._run.assert_not_called()
+                self.assertTrue(self.plugin._package_lock.locked())
+                finish.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                await stop
+                self.plugin._run.assert_called_once_with(["systemctl", "stop", backend.SERVICE])
+            finally:
+                finish.set()
+
+        asyncio.run(exercise())
+
     def test_frame_limit_is_prepared_before_starting_activity(self):
         calls = []
 
@@ -140,7 +169,7 @@ class LibraryTests(unittest.TestCase):
     def test_image_setup_preserves_existing_android_preferences(self):
         (self.home / ".local/share/waydroid/data").mkdir(parents=True)
         self.plugin._initialized = lambda: True
-        self.plugin._package_session = lambda progress: nullcontext()
+        self.plugin._package_session = lambda progress, **kwargs: nullcontext()
         self.plugin._set_initial_locale = lambda *args: self.fail("Setup changed existing language preferences")
         self.plugin._wait_for_app_entries = lambda *args: None
         with (patch.object(self.plugin, "_install_gapps") as initialize,
@@ -171,7 +200,8 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(len(commands), 2)
         self.assertEqual(commands[0][-3:], ["waydroid", "app", "list"])
 
-    def test_install_confirmation_replies_require_current_target_token_and_one_boolean_decision(self):
+    @patch.object(backend.decky, "logger", create=True)
+    def test_install_confirmation_replies_require_current_target_token_and_one_boolean_decision(self, logger):
         event, decision = threading.Event(), []
         self.plugin._install_confirmation = ("app.apk", "current", event, decision)
         for target, token, answer in (("other.apk", "current", True), ("app.apk", "stale", True), ("app.apk", "current", "true")):
@@ -183,6 +213,7 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(event.is_set())
         with self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
             asyncio.run(self.plugin.confirm_package_install("app.apk", "current", True))
+        self.assertEqual(logger.warning.call_count, 4)
 
     def test_app_shortcut_matches_wrapper_and_package(self):
         write_shortcuts(self.path, {"0": (0, {
@@ -230,6 +261,22 @@ class LibraryTests(unittest.TestCase):
             return "package:example.app\npackage:another.app\n"
         self.plugin._run = run
         self.assertEqual(self.plugin._removable_packages(), {"example.app", "another.app"})
+
+    def test_library_refresh_queries_android_only_after_a_registry_or_guest_change(self):
+        self.plugin._initialized = lambda: True
+        query = Mock(side_effect=[RuntimeError("WAYDROID_NOT_RUNNING"), set(), set(), set()])
+        self.plugin._removable_packages = query
+        entry = types.SimpleNamespace(st_ino=11, st_ctime_ns=2)
+        with patch.object(backend, "container_identity", return_value=(45, "12")) as guest, patch.object(Path, "stat", return_value=entry):
+            self.plugin._refresh_removable_packages()
+            self.plugin._refresh_removable_packages()
+            self.plugin._refresh_removable_packages()
+            self.assertEqual(query.call_count, 2)
+            entry.st_ctime_ns += 1
+            self.plugin._refresh_removable_packages()
+            guest.return_value = (45, "15")
+            self.plugin._refresh_removable_packages()
+            self.assertEqual(query.call_count, 4)
 
     def test_offline_polling_never_activates_waydroid_dbus_service(self):
         self.plugin._service_running = lambda: False
@@ -402,7 +449,7 @@ class LibraryTests(unittest.TestCase):
         with zipfile.ZipFile(apk, "w") as archive:
             archive.writestr("AndroidManifest.xml", b"manifest")
         self.plugin._initialized = lambda: True
-        self.plugin._package_session = lambda progress: nullcontext()
+        self.plugin._package_session = lambda progress, **kwargs: nullcontext()
         (self.home / ".local/share/waydroid/data/local/tmp").mkdir(parents=True)
         def run(args, **kwargs):
             if args[0] == "lxc-attach":
@@ -432,7 +479,7 @@ class LibraryTests(unittest.TestCase):
         apk = self.home / "app.apk"
         apk.write_text("invalid")
         self.plugin._initialized = lambda: True
-        self.plugin._package_session = lambda progress: self.fail("Invalid file started Android")
+        self.plugin._package_session = lambda progress, **kwargs: self.fail("Invalid file started Android")
         with self.assertRaisesRegex(RuntimeError, "INVALID_PACKAGE_ARCHIVE"):
             self.plugin._install_package(str(apk))
 
@@ -499,6 +546,8 @@ class PackageSessionTests(unittest.TestCase):
             return "Session: RUNNING" if self.session_running else "Session: STOPPED"
         if "ANDROID_READY" in command[-1]:
             return "ANDROID_READY" if self.booted == "1" else ""
+        if command[-3:] == ["package", "path", "android"]:
+            return "package:/system/framework/framework-res.apk"
         if "show" in command:
             return self.unit_state
         return ""
@@ -522,6 +571,16 @@ class PackageSessionTests(unittest.TestCase):
         self.assertEqual(ready.call_count, 2)
         wait.assert_called_once_with(1)
         self.assertEqual(self.removed, ["example.app"])
+
+    def test_booted_guest_waits_for_its_configured_verifier_before_package_work(self):
+        self.session_running = True
+        with (patch.object(backend, "package_manager_ready", side_effect=[False, True]) as ready,
+              patch.object(backend.time, "sleep") as wait):
+            with self.plugin._package_session(verify=True):
+                pass
+        self.assertEqual(ready.call_count, 2)
+        ready.assert_called_with(self.plugin._run, verify=True)
+        wait.assert_called_once_with(1)
 
     def test_fresh_and_existing_image_setup_check_the_vendor_overlay(self):
         for existing in (False, True):

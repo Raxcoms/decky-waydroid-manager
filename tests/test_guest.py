@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
-from waydroid_manager.guest import LaunchPolicy, android_user_ready, keep_package_guest_running, set_media_volume_max
+from waydroid_manager.guest import LaunchPolicy, android_user_ready, keep_package_guest_running, package_manager_ready, set_media_volume_max
 
 
 class PackageWakeTests(unittest.TestCase):
@@ -63,6 +63,42 @@ class AndroidReadinessTests(unittest.TestCase):
                 self.assertEqual(android_user_ready(run), expected)
 
 
+class PackageReadinessTests(unittest.TestCase):
+    def test_waits_for_package_manager_to_answer_before_querying_the_verifier(self):
+        run = Mock(return_value="cmd: Can't find service: package")
+        self.assertFalse(package_manager_ready(run))
+        run.assert_called_once()
+
+    def test_a_configured_verifier_must_resolve_on_the_current_image(self):
+        for receiver, expected in (("No receivers found", False), ("other.verifier/.Receiver", False),
+                                   ("vendor.verifier/.Receiver", True)):
+            with self.subTest(receiver=receiver):
+                run = Mock(side_effect=["package:/system/framework/framework-res.apk",
+                                        "Required: vendor.verifier (uid=10123)", receiver])
+                self.assertEqual(package_manager_ready(run, verify=True), expected)
+                self.assertIn("query-receivers", run.call_args.args[0])
+                self.assertIn("current", run.call_args.args[0])
+
+    def test_a_vanilla_image_with_no_required_verifier_is_supported(self):
+        run = Mock(side_effect=["package:/system/framework/framework-res.apk", "Verifiers:\n"])
+        self.assertTrue(package_manager_ready(run, verify=True))
+        self.assertEqual(run.call_count, 2)
+
+    def test_transient_verifier_service_errors_are_not_readiness(self):
+        for output in ("Can't find service: package", "Service package not responding"):
+            with self.subTest(output=output):
+                run = Mock(side_effect=["package:/system/framework/framework-res.apk", output])
+                self.assertFalse(package_manager_ready(run, verify=True))
+
+    def test_operations_without_verification_only_require_package_manager(self):
+        run = Mock(return_value="package:/system/framework/framework-res.apk")
+        self.assertTrue(package_manager_ready(run))
+        run.assert_called_once()
+
+    def test_a_startup_command_failure_is_retried_by_the_boot_waiter(self):
+        self.assertFalse(package_manager_ready(Mock(side_effect=RuntimeError("service starting"))))
+
+
 class LaunchPolicyTests(unittest.TestCase):
     def setUp(self):
         self.guest = (100, "boot")
@@ -71,7 +107,11 @@ class LaunchPolicyTests(unittest.TestCase):
         self.activities = {"android.intent.category.LAUNCHER": ["example.app/.MainActivity"]}
         self.queries = []
         self.launch_result = None
-        self.policy = LaunchPolicy(self.run_android, lambda: self.guest)
+        self.permission_activities = {}
+        self.permission_queries = []
+        self.now = 0.0
+        self.policy = LaunchPolicy(self.run_android, lambda: self.guest, clock=lambda: self.now,
+                                   sleep=lambda delay: setattr(self, "now", self.now + delay))
 
     def run_android(self, command, **kwargs):
         args = command[3:]
@@ -80,6 +120,9 @@ class LaunchPolicyTests(unittest.TestCase):
         if args[:3] == ["cmd", "package", "query-activities"]:
             self.queries.append(args)
             return "\n".join(self.activities.get(args[-3], []))
+        if args[:3] == ["cmd", "package", "resolve-activity"]:
+            self.permission_queries.append(args)
+            return self.permission_activities.get(args[-1], "No activity found")
         if args == ["settings", "list", "global"]:
             return "" if self.value is None else f"policy_control={self.value}"
         self.writes.append(args)
@@ -194,6 +237,92 @@ class LaunchPolicyTests(unittest.TestCase):
                 self.launch_result = output
                 with self.assertRaisesRegex(RuntimeError, "did not confirm"):
                     self.policy.present("example.app")
+
+    def test_timed_out_splash_succeeds_only_after_the_result_activity_is_drawn(self):
+        self.launch_result = "Status: timeout\nActivity: example.app/.MainActivity"
+        self.policy.display_ready = Mock(side_effect=[False, True])
+        self.policy.save("app")
+        self.policy.present("example.app")
+        self.assertEqual(self.policy.display_ready.call_args_list,
+                         [unittest.mock.call("0", activity=None, package="example.app")] * 2)
+
+    def test_timed_out_launch_stops_waiting_when_the_guest_changes(self):
+        self.launch_result = "Status: timeout\nActivity: example.app/.MainActivity"
+        self.policy.save("app")
+
+        def changed(*args, **kwargs):
+            self.guest = (101, "replacement")
+            return False
+
+        self.policy.display_ready = Mock(side_effect=changed)
+        with self.assertRaisesRegex(RuntimeError, "did not confirm"):
+            self.policy.present("example.app")
+        self.policy.display_ready.assert_called_once()
+
+    def test_timed_out_foreign_activity_does_not_use_the_drawn_fallback(self):
+        self.launch_result = "Status: timeout\nActivity: other.app/.Activity"
+        self.policy.display_ready = Mock(return_value=True)
+        self.policy.save("app")
+        with self.assertRaisesRegex(RuntimeError, "did not confirm"):
+            self.policy.present("example.app")
+        self.policy.display_ready.assert_not_called()
+
+    def test_system_permission_review_keeps_the_launch_and_prompt_visible(self):
+        self.permission_activities["android.intent.action.REVIEW_PERMISSIONS"] = "system.permissions/system.permissions.ReviewActivity"
+        self.launch_result = "Status: ok\nActivity: system.permissions/.ReviewActivity"
+        self.policy.save("app")
+        self.policy.present("example.app")
+        self.assertEqual(self.writes[-1], ["setprop", "waydroid.active_apps", "Waydroid"])
+        self.assertIn("--user", self.permission_queries[0])
+        # MATCH_SYSTEM_ONLY keeps installed apps out of permission-controller resolution.
+        self.assertEqual(self.permission_queries[0][-4:], ["--query-flags", "1048576", "-a", "android.intent.action.REVIEW_PERMISSIONS"])
+
+    def test_timed_out_permission_prompt_must_be_drawn_before_showing_it(self):
+        self.permission_activities["android.intent.action.REVIEW_PERMISSIONS"] = "system.permissions/.ReviewActivity"
+        self.launch_result = "Status: timeout\nActivity: system.permissions/.ReviewActivity"
+        self.policy.display_ready = Mock(return_value=True)
+        self.policy.save("app")
+        self.policy.present("example.app")
+        self.policy.display_ready.assert_called_once_with(
+            "0", activity="system.permissions/.ReviewActivity", package=None)
+        self.assertEqual(self.writes[-1], ["setprop", "waydroid.active_apps", "Waydroid"])
+
+    def test_runtime_permission_prompt_uses_the_system_handler_for_this_image(self):
+        self.permission_activities["android.content.pm.action.REQUEST_PERMISSIONS"] = "vendor.permissions/.GrantActivity"
+        self.launch_result = "Status: ok\nActivity: vendor.permissions/vendor.permissions.GrantActivity"
+        self.policy.save("app")
+        self.policy.present("example.app", whole_display=True)
+        self.assertEqual(len(self.permission_queries), 2)
+        self.assertEqual(self.writes[-1], ["setprop", "waydroid.active_apps", "Waydroid"])
+
+    def test_foreign_activity_is_not_accepted_as_a_permission_prompt(self):
+        self.permission_activities["android.intent.action.REVIEW_PERMISSIONS"] = "system.permissions/.ReviewActivity"
+        self.launch_result = "Status: ok\nActivity: other.app/.ReviewActivity"
+        self.policy.save("app")
+        with self.assertRaisesRegex(RuntimeError, "did not confirm"):
+            self.policy.present("example.app")
+
+    def test_normal_launch_does_not_query_permission_handlers(self):
+        self.policy.save("app")
+        self.policy.present("example.app")
+        self.assertEqual(self.permission_queries, [])
+
+    def test_activity_readiness_requires_matching_visible_drawn_activity(self):
+        output = """Display #0 (activities):
+ topResumedActivity=ActivityRecord{new u0 example.app/.MainActivity} t99}
+ * Hist #0: ActivityRecord{new u0 example.app/.MainActivity} t99}
+   reportedDrawn=true reportedVisible=true
+"""
+        self.policy.run = Mock(return_value=output)
+        self.assertTrue(self.policy.display_ready("0", "example.app/example.app.MainActivity"))
+        self.assertFalse(self.policy.display_ready("0", "other.app/.MainActivity"))
+        self.assertFalse(self.policy.display_ready("0", "bad-component"))
+        self.assertTrue(self.policy.display_ready("0", package="example.app"))
+        self.assertFalse(self.policy.display_ready("0", package="other.app"))
+        self.policy.run.return_value = output.replace("reportedVisible=true", "reportedVisible=false")
+        self.assertFalse(self.policy.display_ready("0", "example.app/.MainActivity"))
+        self.policy.run.return_value = output.replace("reportedDrawn=true", "reportedDrawn=false")
+        self.assertFalse(self.policy.display_ready("0", "example.app/.MainActivity"))
 
     def test_external_display_readiness_requires_its_resumed_activity_to_be_drawn(self):
         output = """Display #7 (activities):

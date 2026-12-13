@@ -10,6 +10,7 @@ import time
 from typing import Callable
 
 from .async_work import complete_thread
+from .audio_payload import AudioPayload
 from .container import container_identity, container_pid, session_uses_socket
 from .control import Launch, ServiceControl
 from .display_payload import HWC_PATH, inspect_vendor
@@ -38,16 +39,26 @@ class LaunchSession:
     def __init__(self, config: Path, plugin: Path, services: SessionServices):
         self.config, self.plugin, self.services = config, plugin, services
         self.overlay = RuntimeDisplayLease(config)
+        self.audio = AudioPayload(config, plugin)
         self.policy = LaunchPolicy(services.run, container_identity)
         self.control: ServiceControl | None = None
         self.lock = asyncio.Lock()
         self.capable: bool | None = None
+        self.native_display = False
         self.requests: dict[tuple[int, str], bool] = {}
         self.companions: dict[tuple[int, str], str] = {}
         self.external_display: str | None = None
         self.display_users: set[tuple[int, str]] = set()
         self.presented_users: set[tuple[int, str]] = set()
+        self.presented_packages: dict[tuple[int, str], str] = {}
         self.storage = SharedStorage(config, plugin)
+
+    async def ensure_service(self) -> None:
+        async with self.lock:
+            if self.control and self.control.release_task is not None:
+                raise RuntimeError("Waydroid launch is closing")
+            if not self.requests:
+                await self.services.ensure_service()
 
     async def start(self, launch: Launch, owner: bool) -> None:
         async with self.lock:
@@ -69,13 +80,15 @@ class LaunchSession:
             files = {PROVIDER_PATH: provider}
             external_relay = None
             density_reference = None
+            native_display = False
             if enabled or (self.plugin / "bin/display-native").is_dir():
                 try:
                     _, uid, _ = self.services.user()
                     external = discover_external_display(uid, primary=steam_wayland_socket(uid))
                     if external is None and enabled:
                         raise RuntimeError("The host has no available external Wayland display")
-                    identity = await complete_thread(inspect_vendor, self.config, self.services.run)
+                    identity = await complete_thread(inspect_vendor, self.config, self.services.run,
+                                                     display_resources=external is not None)
                     native = select_native(self.plugin / "bin/display-native", identity.sdk,
                                            identity.vndk, identity.machine)
                     native.validate_runtime(identity)
@@ -106,14 +119,22 @@ class LaunchSession:
                 else:
                     files.update(resources)
                     density_reference = native.density_reference
+                    native_display = True
+            try:
+                files.update(await complete_thread(self.audio.files, self.services.run))
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                self.services.logger.info("Audio extension unavailable for this session: %s", error)
             await complete_thread(self.overlay.acquire, files, external_relay,
-                                  self.services.run, launch.display, density_reference=density_reference)
+                                  self.services.run, launch.display, density_reference=density_reference,
+                                  native=native_display)
             capable = external_relay is not None
             self.capable = capable
+            self.native_display = native_display
             self.requests[launch.process] = enabled
 
     async def depart(self, launch: Launch) -> None:
         async with self.lock:
+            self.presented_packages.pop(launch.process, None)
             registered = self.requests.pop(launch.process, None) is not None
             companion = self.companions.pop(launch.process, None)
             try:
@@ -177,7 +198,7 @@ class LaunchSession:
         async with self.lock:
             if not session_uses_socket(launch.display) or launch.process not in self.requests:
                 raise RuntimeError("Waydroid launch is no longer active")
-            await complete_thread(self.policy.present, launch.request.package, whole_display=self.capable is True,
+            await complete_thread(self.policy.present, launch.request.package, whole_display=self.native_display,
                                   companion=self.companions.get(launch.process), secondary_display=self.external_display)
             if self.control is not None and launch.process not in self.control.launches:
                 raise RuntimeError("Waydroid launch is no longer active")
@@ -187,6 +208,8 @@ class LaunchSession:
                 await complete_thread(self.services.run, ["waydroid", "shell", "--", "setprop",
                                                            "waydroid.external_display_visible", "1"])
                 self.presented_users.add(launch.process)
+            if launch.request.package:
+                self.presented_packages[launch.process] = launch.request.package
 
     async def release(self, launch: Launch) -> None:
         async with self.lock:
@@ -194,11 +217,13 @@ class LaunchSession:
                 await complete_thread(self._stop, launch)
             finally:
                 self.capable = None
+                self.native_display = False
                 self.requests.clear()
                 self.companions.clear()
                 self.external_display = None
                 self.display_users.clear()
                 self.presented_users.clear()
+                self.presented_packages.clear()
 
     def _stop(self, launch: Launch) -> None:
         try:

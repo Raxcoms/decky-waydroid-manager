@@ -1,9 +1,10 @@
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 from waydroid_manager.verification import InstallCancelled, InstallVerification, active_install_sessions, commit_install, verification_id, verification_dialog
@@ -34,9 +35,9 @@ class VerificationRequestTests(unittest.TestCase):
         self.assertFalse(verification_dialog(ACTIVITIES.replace("PlayProtectDialogsActivity", "StoreActivity"), "example.verifier"))
         self.assertFalse(verification_dialog(ACTIVITIES, "other.verifier"))
 
-    def test_other_pending_installs_are_ambiguous_but_finished_installs_are_not(self):
+    def test_other_pending_installs_do_not_block_a_uniquely_bound_request(self):
         other = REQUEST.replace("42", "43").replace("VERIFICATION_ID=7", "VERIFICATION_ID=8")
-        self.assertIsNone(verification_id(REQUEST + other, "42", "example.verifier", {"42", "43"}))
+        self.assertEqual(verification_id(REQUEST + other, "42", "example.verifier", {"42", "43"}), 7)
         self.assertEqual(verification_id(REQUEST + other, "42", "example.verifier", {"42"}), 7)
         self.assertEqual(verification_id(REQUEST + other + COMPLETED, "42", "example.verifier", {"42", "43"}), 7)
         self.assertIsNone(verification_id(REQUEST + COMPLETED.replace("VERIFICATION_ID=8", "VERIFICATION_ID=7"), "42", "example.verifier", {"42"}))
@@ -76,6 +77,16 @@ Historical install sessions:
         self.assertEqual(verification_id(REQUEST + REQUEST, "42", "example.verifier", {"42"}), 7)
         with self.assertRaisesRegex(RuntimeError, "AMBIGUOUS"):
             verification_id(REQUEST + REQUEST.replace("VERIFICATION_ID=7", "VERIFICATION_ID=8"), "42", "example.verifier", {"42"})
+
+    def test_observed_id_cannot_be_reassigned_to_another_session_or_installer(self):
+        other = REQUEST.replace("42", "43")
+        self.assertIsNone(verification_id(other, "42", "example.verifier", {"42", "43"}, observed=7))
+        other = REQUEST.replace("INSTALLER_UID=0", "INSTALLER_UID=2000")
+        self.assertIsNone(verification_id(other, "42", "example.verifier", {"42"}, observed=7))
+
+    def test_zero_is_a_valid_observed_request_id_after_history_rotates(self):
+        self.assertEqual(verification_id("", "42", "example.verifier", {"42"}, observed=0), 0)
+        self.assertIsNone(verification_id("", "42", "example.verifier", set(), observed=0))
 
     def test_ignores_incomplete_or_out_of_range_request_metadata(self):
         for value in ("-1", "unknown", "2147483648"):
@@ -143,6 +154,43 @@ class VerificationBridgeTests(unittest.TestCase):
             self.bridge.respond(True)
         self.assertEqual(send.call_args.args[-2:], ("7", "2"))
 
+    def test_approval_survives_eviction_of_the_observed_broadcast(self):
+        self.assertTrue(self.bridge.warning_pending())
+        self.run.side_effect = ["Required: example.verifier (uid=10123)", ACTIVE,
+                                "Historical broadcasts [foreground]:"]
+        with patch("waydroid_manager.verification.run_dex", return_value="VERIFICATION_SENT") as send:
+            self.bridge.respond(True)
+        self.assertEqual(send.call_args.args[-2:], ("7", "2"))
+
+    def test_another_install_cannot_invalidate_an_already_bound_approval(self):
+        self.assertTrue(self.bridge.warning_pending())
+        other = REQUEST.replace("42", "43").replace("VERIFICATION_ID=7", "VERIFICATION_ID=8")
+        self.run.side_effect = ["Required: example.verifier (uid=10123)",
+                                ACTIVE + "  Active Session 43:\n    mCommitted=true mDestroyed=false\n", REQUEST + other]
+        with patch("waydroid_manager.verification.run_dex", return_value="VERIFICATION_SENT") as send:
+            self.bridge.respond(True)
+        self.assertEqual(send.call_args.args[-2:], ("7", "2"))
+
+    def test_expired_install_session_cannot_use_a_remembered_approval(self):
+        self.assertTrue(self.bridge.warning_pending())
+        self.run.side_effect = ["Required: example.verifier (uid=10123)", "Active install sessions:\n"]
+        with self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
+            self.bridge.respond(True)
+
+    def test_completed_verification_cannot_use_a_remembered_approval(self):
+        self.assertTrue(self.bridge.warning_pending())
+        self.run.side_effect = ["Required: example.verifier (uid=10123)", ACTIVE,
+                                COMPLETED.replace("VERIFICATION_ID=8", "VERIFICATION_ID=7")]
+        with self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
+            self.bridge.respond(True)
+
+    def test_cleanup_can_reject_its_observed_request_after_history_rotates(self):
+        self.assertTrue(self.bridge.warning_pending())
+        self.run.side_effect = ["Required: example.verifier (uid=10123)", ACTIVE, ""]
+        with patch("waydroid_manager.verification.run_dex", return_value="VERIFICATION_SENT") as send:
+            self.bridge.reject_pending()
+        self.assertEqual(send.call_args.args[-2:], ("7", "-1"))
+
     def test_no_required_verifier_needs_no_helper(self):
         self.run.side_effect = None
         self.run.return_value = "Required: none"
@@ -159,8 +207,9 @@ class VerificationBridgeTests(unittest.TestCase):
     def test_changed_verifier_uid_cannot_receive_an_old_approval(self):
         self.assertTrue(self.bridge.warning_pending())
         self.run.side_effect = ["Required: example.verifier (uid=10124)"]
-        with self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
+        with self.assertLogs("waydroid_manager.verification", level="WARNING") as logged, self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
             self.bridge.respond(True)
+        self.assertIn("verifier changed", logged.output[0])
 
     def test_cleanup_rejects_only_its_own_active_session(self):
         other = REQUEST.replace("42", "43").replace("VERIFICATION_ID=7", "VERIFICATION_ID=8")
@@ -173,8 +222,9 @@ class VerificationBridgeTests(unittest.TestCase):
         self.assertTrue(self.bridge.warning_pending())
         self.run.side_effect = ["Required: example.verifier (uid=10123)", ACTIVE,
                                 REQUEST.replace("VERIFICATION_ID=7", "VERIFICATION_ID=8")]
-        with self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
+        with self.assertLogs("waydroid_manager.verification", level="WARNING") as logged, self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
             self.bridge.respond(True)
+        self.assertIn("request changed for session 42", logged.output[0])
         self.assertFalse((self.directory / "verifier.dex").exists())
 
     def test_waydroid_zero_exit_status_without_helper_marker_is_not_success(self):
@@ -186,11 +236,91 @@ class VerificationBridgeTests(unittest.TestCase):
 
 
 class InstallCommitTests(unittest.TestCase):
+    def test_commit_never_starts_without_an_active_input_guard(self):
+        verifier = MagicMock()
+        verifier.input_guard.return_value.__enter__.return_value = lambda: False
+        with patch("waydroid_manager.verification.subprocess.Popen") as start, \
+             self.assertRaisesRegex(RuntimeError, "before installation started"):
+            commit_install(["pm"], verifier, Mock())
+        start.assert_not_called()
+        verifier.input_guard.return_value.__exit__.assert_called_once()
+
+    def test_guard_setup_failure_cannot_commit_the_package(self):
+        verifier = MagicMock()
+        verifier.input_guard.return_value.__enter__.side_effect = RuntimeError("guard unavailable")
+        with patch("waydroid_manager.verification.subprocess.Popen") as start, \
+             self.assertRaisesRegex(RuntimeError, "guard unavailable"):
+            commit_install(["pm"], verifier, Mock())
+        start.assert_not_called()
+
+    def test_guard_exit_while_waiting_cannot_send_an_unprotected_approval(self):
+        process = Mock(pid=123)
+        process.poll.return_value = None
+        process.communicate.side_effect = [subprocess.TimeoutExpired("pm", 1), ("", None)]
+        verifier = MagicMock()
+        active = Mock(return_value=True)
+        verifier.input_guard.return_value.__enter__.return_value = active
+
+        def confirm(check):
+            self.assertTrue(check())
+            active.return_value = False
+            self.assertFalse(check())
+            return None
+
+        with patch("waydroid_manager.verification.subprocess.Popen", return_value=process), \
+             patch("waydroid_manager.verification.os.killpg", create=True), \
+             self.assertRaisesRegex(RuntimeError, "guard stopped"):
+            commit_install(["pm"], verifier, confirm)
+        verifier.respond.assert_not_called()
+        verifier.input_guard.return_value.__exit__.assert_called_once()
+
+    def test_guest_input_stays_guarded_until_android_finishes_the_commit(self):
+        guarded = False
+
+        @contextmanager
+        def guard():
+            nonlocal guarded
+            guarded = True
+            try:
+                yield lambda: guarded
+            finally:
+                guarded = False
+
+        process = Mock(returncode=0)
+        process.poll.return_value = None
+        calls = 0
+
+        def communicate(**kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise subprocess.TimeoutExpired("pm", 1)
+            self.assertTrue(guarded)
+            process.poll.return_value = 0
+            return "Success\n", None
+
+        process.communicate.side_effect = communicate
+        verifier = Mock()
+        verifier.input_guard.side_effect = guard
+        verifier.respond.side_effect = lambda approved: self.assertTrue(guarded)
+
+        def confirm(active):
+            self.assertTrue(guarded)
+            return True
+
+        def start_commit(*args, **kwargs):
+            self.assertTrue(guarded)
+            return process
+
+        with patch("waydroid_manager.verification.subprocess.Popen", side_effect=start_commit):
+            self.assertEqual(commit_install(["pm"], verifier, confirm), "Success")
+        self.assertFalse(guarded)
+
     def test_pending_commit_checks_native_verification_then_returns_package_result(self):
         process = Mock(returncode=0)
         process.communicate.side_effect = [subprocess.TimeoutExpired("pm", 1), ("Success\n", None)]
         process.poll.side_effect = [None, None, 0]
-        verifier = Mock()
+        verifier = MagicMock()
         confirm = Mock(return_value=True)
         with patch("waydroid_manager.verification.subprocess.Popen", return_value=process):
             self.assertEqual(commit_install(["pm"], verifier, confirm), "Success")
@@ -201,7 +331,7 @@ class InstallCommitTests(unittest.TestCase):
         process = Mock(returncode=0)
         process.communicate.side_effect = [subprocess.TimeoutExpired("pm", 1), ("Success\n", None)]
         process.poll.side_effect = [None, 0]
-        verifier, confirm = Mock(), Mock()
+        verifier, confirm = MagicMock(), Mock()
         verifier.warning_pending.return_value = False
         with patch("waydroid_manager.verification.subprocess.Popen", return_value=process):
             self.assertEqual(commit_install(["pm"], verifier, confirm), "Success")
@@ -215,7 +345,7 @@ class InstallCommitTests(unittest.TestCase):
                 process = Mock(returncode=exit_code)
                 process.communicate.return_value = ("Failure [install interrupted]", None)
                 process.poll.return_value = exit_code
-                verifier = Mock()
+                verifier = MagicMock()
                 with patch("waydroid_manager.verification.subprocess.Popen", return_value=process):
                     with self.assertRaisesRegex(RuntimeError, "install interrupted"):
                         commit_install(["pm"], verifier, Mock())
@@ -226,7 +356,7 @@ class InstallCommitTests(unittest.TestCase):
         process = Mock(pid=123)
         process.communicate.side_effect = [subprocess.TimeoutExpired("pm", 1), ("", None)]
         process.poll.return_value = None
-        verifier = Mock()
+        verifier = MagicMock()
         with patch("waydroid_manager.verification.subprocess.Popen", return_value=process), patch("waydroid_manager.verification.os.killpg", create=True):
             with self.assertRaises(InstallCancelled):
                 commit_install(["pm"], verifier, Mock(return_value=False))
@@ -237,7 +367,7 @@ class InstallCommitTests(unittest.TestCase):
         process = Mock(pid=123)
         process.communicate.side_effect = [subprocess.TimeoutExpired("pm", 1), ("", None)]
         process.poll.return_value = None
-        verifier = Mock()
+        verifier = MagicMock()
         verifier.warning_pending.side_effect = RuntimeError("VERIFICATION_UNAVAILABLE")
         with patch("waydroid_manager.verification.subprocess.Popen", return_value=process), patch("waydroid_manager.verification.os.killpg", create=True) as kill:
             with self.assertRaisesRegex(RuntimeError, "VERIFICATION_UNAVAILABLE"):
@@ -251,7 +381,7 @@ class InstallCommitTests(unittest.TestCase):
         process = Mock(pid=123)
         process.communicate.side_effect = [subprocess.TimeoutExpired("pm", 1), ("", None)]
         process.poll.return_value = None
-        verifier = Mock()
+        verifier = MagicMock()
         with patch("waydroid_manager.verification.subprocess.Popen", return_value=process), patch("waydroid_manager.verification.os.killpg", create=True), patch("waydroid_manager.verification.time.monotonic", side_effect=[0, 301]):
             with self.assertRaisesRegex(RuntimeError, "PACKAGE_INSTALL_TIMEOUT"):
                 commit_install(["pm"], verifier, Mock())

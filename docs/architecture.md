@@ -43,7 +43,8 @@ flowchart LR
    backend exits. Controller, GPU metrics, and frame-limit adapters attach only
    to the session using the registered socket.
 5. The backend launches the requested activity on Android's default display.
-   Dual-display sessions compose complete Android outputs, avoiding a dependency
+   Native display sessions compose complete Android outputs on single-screen and
+   dual-screen hosts, avoiding a dependency
    on image-specific task-layer names. Home launches do not expand notifications
    to trigger a screen refresh.
 6. The display cap is prepared before the activity starts. After Android confirms
@@ -56,6 +57,8 @@ not provide independent Steam windows or per-shortcut foreground layout switchin
 Companion apps intentionally share their primary shortcut's ownership.
 
 User preferences and artwork cleanup run as the Steam login user. APK and XAPK content goes through Android's package installer, with no need for the backend to stage packages in the user's Android data directory.
+
+Package operations wait for Android boot, user unlock and Package Manager. Installs also wait for the configured verifier receiver. Install verification acquires a guest input guard before starting the commit, through its completion. The helper waits on a pipe and restores the captured input state on EOF or graceful termination; it adds no polling. Initially-disabled input is guarded too, and guest identity checks keep cleanup out of a replacement container. Verification binds to the owned session, request ID and verifier identity even when unrelated installs run in parallel.
 
 New launches stage their changes under `/run`. The legacy recovery modules only
 restore older on-disk transactions before startup; they cannot create new leases.

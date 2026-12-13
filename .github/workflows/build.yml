@@ -20,6 +20,7 @@ jobs:
       profiles: ${{ steps.profiles.outputs.value }}
       tools: ${{ steps.profiles.outputs.tools }}
       caches: ${{ steps.profiles.outputs.caches }}
+      audio: ${{ steps.profiles.outputs.audio }}
     steps:
       - uses: actions/checkout@v7
       - id: profiles
@@ -30,6 +31,8 @@ jobs:
           echo "value=$profiles" >> "$GITHUB_OUTPUT"
           tools=$(echo "$caches" | python3 -c 'import json,sys; print(json.dumps([p for p in json.load(sys.stdin) if "runner" in p]))')
           echo "tools=$tools" >> "$GITHUB_OUTPUT"
+          audio=$(echo "$caches" | python3 -c 'import json,sys; print(json.dumps(next(p for p in json.load(sys.stdin) if "audio" in p)))')
+          echo "audio=$audio" >> "$GITHUB_OUTPUT"
 
   native:
     needs: profiles
@@ -63,7 +66,10 @@ jobs:
         if: steps.native-cache.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/waydroid-manager-native/archives
-          key: native-sources-${{ runner.os }}-${{ hashFiles('android/native/profiles/*.json') }}
+          key: native-sources-${{ runner.os }}-${{ matrix.profile.profile }}-${{ matrix.profile.sources }}
+          restore-keys: |
+            native-sources-${{ runner.os }}-${{ matrix.profile.profile }}-
+            native-sources-${{ runner.os }}-
       - name: Build native display libraries
         if: steps.native-cache.outputs.cache-hit != 'true'
         env:
@@ -102,8 +108,43 @@ jobs:
           path: out/display-tools
           key: ${{ steps.tools-cache.outputs.cache-primary-key }}
 
+  audio:
+    needs: profiles
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        id: audio-cache
+        with:
+          path: out/audio-native
+          key: ${{ fromJSON(needs.profiles.outputs.audio).key }}
+      - uses: android-actions/setup-android@v4
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+      - name: Install Android NDK
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        run: |
+          ndk=$(python3 -c 'import json; print(json.load(open("android/native/profiles/android-13-arm64.json"))["ndkVersion"])')
+          android --sdk="$ANDROID_HOME" sdk install "ndk/$ndk"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/waydroid-manager-audio
+          key: audio-sources-${{ hashFiles('android/audio/sources.json') }}
+      - name: Build audio module
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        run: python3 scripts/build_audio.py out/audio-native
+      - uses: actions/cache/save@v6
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        with:
+          path: out/audio-native
+          key: ${{ steps.audio-cache.outputs.cache-primary-key }}
+
   build:
-    needs: [profiles, native, runtime-tools]
+    needs: [profiles, native, runtime-tools, audio]
     outputs:
       revision: ${{ steps.version.outputs.revision }}
       version: ${{ steps.version.outputs.version }}
@@ -168,6 +209,8 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -Werror native/host/home-mount.c -o "$RUNNER_TEMP/storage-mount-test"
           sudo unshare --mount --propagation private python3 tests/storage_mount_integration.py "$RUNNER_TEMP/storage-mount-test"
+      - name: Test overlay release and crash recovery
+        run: sudo systemd-run --quiet --pipe --wait --collect /usr/bin/python3 "$GITHUB_WORKSPACE/tests/runtime_display_integration.py"
       - name: Install internal cache client
         run: |
           npm install --prefix "$RUNNER_TEMP/display-cache-client" --no-save --ignore-scripts @actions/cache@6.3.0
@@ -184,30 +227,26 @@ jobs:
         env:
           BUILD_REVISION: ${{ steps.version.outputs.revision }}
         run: |
-          args=(package --native out/display-native --runtime-tools out/display-tools)
+          args=(package --native out/display-native --runtime-tools out/display-tools --audio out/audio-native)
           if [[ -n "$BUILD_REVISION" ]]; then
             args+=(--revision "$BUILD_REVISION")
           fi
           python3 scripts/package.py "${args[@]}"
           python3 scripts/check_package.py package/waydroid-manager
-      - uses: actions/upload-artifact@v7
-        if: inputs.release_version == ''
-        with:
-          name: waydroid-manager-${{ steps.version.outputs.version }}-ci
-          path: package
-          if-no-files-found: error
-      - name: Create release ZIP
-        if: inputs.release_version != ''
+      - name: Create and verify installable ZIP
+        id: archive
         working-directory: package
         env:
-          RELEASE_VERSION: ${{ inputs.release_version }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ steps.version.outputs.revision }}
         run: |
-          archive="../waydroid-manager-$RELEASE_VERSION.zip"
-          zip -qr "$archive" waydroid-manager
-          unzip -tq "$archive"
+          archive="waydroid-manager-$VERSION${REVISION:+-ci}.zip"
+          zip -qr "../$archive" waydroid-manager
+          unzip -q "../$archive" -d "$RUNNER_TEMP/installed"
+          python3 ../scripts/check_package.py "$RUNNER_TEMP/installed/waydroid-manager"
+          echo "file=$archive" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
-        if: inputs.release_version != ''
         with:
-          path: waydroid-manager-${{ inputs.release_version }}.zip
+          path: ${{ steps.archive.outputs.file }}
           archive: false
           if-no-files-found: error

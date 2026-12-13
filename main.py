@@ -1,4 +1,5 @@
 import base64
+import copy
 import asyncio
 import json
 import os
@@ -26,7 +27,7 @@ from waydroid_manager.verification import InstallCancelled, InstallVerification,
 from waydroid_manager.steam import known_accounts, read_shortcuts, shortcuts_path, shortcut_key, shortcut_owners
 from waydroid_manager.host import default_launch_options, updated_launch_options
 from waydroid_manager.container import CONFIG_DIR, SERVICE, container_identity, container_pid, registered_guest, session_uses_socket, vendor_overlay_warning
-from waydroid_manager.guest import android_user_ready, keep_package_guest_running, run_dex, set_media_volume_max
+from waydroid_manager.guest import android_user_ready, keep_package_guest_running, package_manager_ready, run_dex, set_media_volume_max
 from waydroid_manager.image import launcher_packages, owned_directory, require_unmounted, require_unredirected, run_init
 from waydroid_manager.control import Launch, ServiceControl, control_path
 from waydroid_manager.legacy_overlay import LegacyOverlayRecovery
@@ -53,6 +54,7 @@ class Plugin:
 
     def __init__(self):
         self._state_lock = threading.RLock()
+        self._removable_stamp = None
         self._package_progress: dict[str, str] = {}
         self._image_progress: dict[str, str | int | None] | None = None
         self._install_confirmation = None
@@ -85,8 +87,10 @@ class Plugin:
     def _edit_state(self, home: Path):
         with self._state_lock:
             state = self._load_state(home)
+            before = copy.deepcopy(state)
             yield state
-            self._save_state(home, state)
+            if state != before:
+                self._save_state(home, state)
 
     def _run(self, command: list[str], timeout: int = 30, *, stdin=None) -> str:
         result = subprocess.run(
@@ -428,15 +432,34 @@ class Plugin:
                         lambda stage: self._set_image_progress(stage, phases[stage]))
 
     def _pending_auto_shortcuts(self, account_id: int, live_ids: list[int] | None = None) -> list[dict[str, Any]]:
-        if self._initialized() and container_pid() is not None:
-            self._removable_packages()
+        self._refresh_removable_packages()
         _, _, home = self._user()
         path = self._shortcuts_path(home, account_id)
-        with self._state_lock:
-            return self._update_auto_shortcuts(home, account_id, path, live_ids)
+        with self._edit_state(home) as state:
+            return self._update_auto_shortcuts(home, account_id, path, live_ids, state)
 
-    def _update_auto_shortcuts(self, home: Path, account_id: int, path: Path, live_ids: list[int] | None) -> list[dict[str, Any]]:
-        state = self._load_state(home)
+    def _refresh_removable_packages(self) -> None:
+        guest = container_identity() if self._initialized() else None
+        if guest is None:
+            self._removable_stamp = None
+            return
+        try:
+            registry = (Path("/proc") / str(guest[0]) / "root/data/system/packages.list").stat()
+            stamp = (guest, registry.st_ino, registry.st_ctime_ns)
+        except OSError:
+            stamp = None
+        if stamp is not None and stamp == self._removable_stamp:
+            return
+        try:
+            self._removable_packages(allow_cached=False)
+        except RuntimeError as error:
+            if str(error) != "WAYDROID_NOT_RUNNING":
+                raise
+            return
+        self._removable_stamp = stamp
+
+    def _update_auto_shortcuts(self, home: Path, account_id: int, path: Path, live_ids: list[int] | None,
+                               state: dict) -> list[dict[str, Any]]:
         history = self._account_state(home, state, account_id)
         if live_ids is not None:
             ids = set(live_ids)
@@ -461,7 +484,6 @@ class Plugin:
                         history["removedShortcuts"].append(key)
                     history["pendingApps"] = [item for item in history["pendingApps"] if item != key]
         if not history["autoAddApps"]:
-            self._save_state(home, state)
             return []
 
         apps = self._desktop_entries(account_id=account_id)
@@ -476,7 +498,6 @@ class Plugin:
         pending &= missing
         history["observedApps"] = sorted(observed | set(installed))
         history["pendingApps"] = sorted(pending)
-        self._save_state(home, state)
         return [
             self._shortcut_details(account_id, app["name"], package, app["iconPath"])
             for package, app in installed.items()
@@ -513,8 +534,7 @@ class Plugin:
     def _legacy_shortcuts(self, account_id: int) -> list[dict[str, Any]]:
         _, _, home = self._user()
         result = []
-        names = {app["package"]: app["name"] for app in self._desktop_entries()}
-        names[WAYDROID_SHORTCUT_KEY] = "Waydroid"
+        names = None
         for _, (_, entry) in read_shortcuts(self._shortcuts_path(home, account_id)).items():
             entry = {key.casefold(): value for key, value in entry.items()}
             exe = str(entry.get("exe", (1, ""))[1]).strip('"')
@@ -527,8 +547,12 @@ class Plugin:
             update: dict[str, Any] = {"appId": app_id & 0xFFFFFFFF}
             if options:
                 update["launchOptions"] = options
-            if entry.get("appname", (1, ""))[1] == self._launcher().name and key in names:
-                update["name"] = names[key]
+            if entry.get("appname", (1, ""))[1] == self._launcher().name:
+                if names is None:
+                    names = {app["package"]: app["name"] for app in self._desktop_entries()}
+                    names[WAYDROID_SHORTCUT_KEY] = "Waydroid"
+                if key in names:
+                    update["name"] = names[key]
             if len(update) > 1:
                 result.append(update)
         return result
@@ -562,17 +586,22 @@ class Plugin:
             grid = self._shortcuts_path(home, account_id).parent / "grid"
         except RuntimeError:
             return []
-        records = self._load_state(home)["artwork"]
-        updates = {key: app_id for key, app_id in self._shortcut_ids(home, account_id).items()
-                   if any(artwork_updates(home, grid, app_id, records))}
-        if container_identity():
-            apps = {app["package"]: app for app in self._desktop_entries(include_icons=True)}
+        state = self._load_state(home)
+        records = state["artwork"]
+        shortcuts = self._shortcut_ids(home, account_id, self._account_state(home, state, account_id))
+        updates = {key: app_id for key, app_id in shortcuts.items() if any(artwork_updates(home, grid, app_id, records))}
+        candidates = {key: app_id for key, app_id in shortcuts.items()
+                      if key != WAYDROID_SHORTCUT_KEY and key not in updates}
+        if candidates and container_identity():
+            data_home = self._data_home(home, home.stat().st_uid)
             cache = IconCache(home)
-            for key, app_id in self._shortcut_ids(home, account_id).items():
-                app = apps.get(key)
-                if (app and not cache.get(key, source_digest(app["icon"]))
-                        and any(artwork_updates(home, grid, app_id, records, ARTWORK_VERSION + 1))):
-                    updates[key] = app_id
+            for app in app_exports(home, data_home=data_home):
+                app_id = candidates.get(app.package)
+                if app_id is None:
+                    continue
+                source = source_digest(self._icon_data_uri(app.icon, data_home))
+                if not cache.get(app.package, source) and any(artwork_updates(home, grid, app_id, records, ARTWORK_VERSION + 1)):
+                    updates[app.package] = app_id
         return [{"key": key, "appId": app_id} for key, app_id in updates.items()]
 
     async def pending_shortcut_artwork(self, account_id: int) -> list[dict[str, Any]]:
@@ -727,7 +756,7 @@ class Plugin:
         async with self._package_lock:
             self._set_image_progress("preparing", None)
             try:
-                return await asyncio.to_thread(self._initialize_image, locale)
+                return await complete_thread(self._initialize_image, locale)
             finally:
                 self._image_progress = None
 
@@ -760,7 +789,7 @@ class Plugin:
             raise RuntimeError("WAYDROID_NOT_RUNNING")
 
     @contextmanager
-    def _package_session(self, progress: Callable[[str], None] = lambda stage: None):
+    def _package_session(self, progress: Callable[[str], None] = lambda stage: None, *, verify: bool = False):
         if not self._initialized():
             raise RuntimeError("WAYDROID_NOT_INSTALLED")
         try:
@@ -768,7 +797,7 @@ class Plugin:
         except RuntimeError:
             pass
         else:
-            self._wait_for_android(progress)
+            self._wait_for_android(progress, verify=verify)
             yield
             return
 
@@ -793,7 +822,7 @@ class Plugin:
                 f"--unit={unit}", "--property=KillMode=control-group", "--property=TimeoutStopSec=45s",
                 "env", f"WAYLAND_DISPLAY={wayland}", "waydroid", "session", "start",
             ])
-            self._wait_for_android(progress, unit_status)
+            self._wait_for_android(progress, unit_status, verify=verify)
             with keep_package_guest_running(self._run):
                 yield
             completed = True
@@ -822,18 +851,19 @@ class Plugin:
                 except RuntimeError:
                     self._run(["systemctl", "stop", SERVICE])
 
-    def _wait_for_android(self, progress: Callable[[str], None], unit_status: list[str] | None = None) -> None:
+    def _wait_for_android(self, progress: Callable[[str], None], unit_status: list[str] | None = None,
+                          *, verify: bool = False) -> None:
         progress("booting")
         try:
-            self._wait_for_boot(unit_status)
+            self._wait_for_boot(unit_status, verify=verify)
         finally:
             if warning := vendor_overlay_warning(WAYDROID_DIR):
                 decky.logger.warning("%s", warning)
 
-    def _wait_for_boot(self, unit_status: list[str] | None) -> None:
+    def _wait_for_boot(self, unit_status: list[str] | None, *, verify: bool = False) -> None:
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
-            if android_user_ready(self._run):
+            if android_user_ready(self._run) and package_manager_ready(self._run, verify=verify):
                 return
             if unit_status:
                 try:
@@ -872,7 +902,7 @@ class Plugin:
         try:
             with open_as_user(self._user_files_helper(), home, path) as source, zipfile.ZipFile(source) as archive:
                 members = apk_members(archive, path.suffix.lower())
-                with self._package_session(report), stage_apks(archive, members) as parts:
+                with self._package_session(report, verify=True), stage_apks(archive, members) as parts:
                     report("installing")
                     install_apks(self._run, parts, commit=lambda session: self._commit_package_install(session, value))
                     self._removable_packages()
@@ -881,7 +911,7 @@ class Plugin:
 
     async def install_package(self, value: str) -> bool:
         async with self._package_lock:
-            return await asyncio.to_thread(self._install_package, value)
+            return await complete_thread(self._install_package, value)
 
     def _commit_package_install(self, session: str, target: str) -> str:
         helper = Path(decky.DECKY_PLUGIN_DIR) / "bin/waydroid-verifier.dex"
@@ -910,13 +940,14 @@ class Plugin:
     async def confirm_package_install(self, target: str, token: str, approved: bool) -> None:
         pending = self._install_confirmation
         if not pending or pending[:2] != (target, token) or type(approved) is not bool or pending[2].is_set():
+            decky.logger.warning("Android install confirmation expired or was already answered")
             raise RuntimeError("ANDROID_VERIFICATION_UNAVAILABLE")
         pending[3].append(approved)
         pending[2].set()
 
     async def _change_service(self, action: str) -> None:
         async with self._package_lock:
-            await asyncio.to_thread(self._run, ["systemctl", action, SERVICE])
+            await complete_thread(self._run, ["systemctl", action, SERVICE])
 
     async def start_service(self) -> None:
         await self._change_service("start")
@@ -934,12 +965,12 @@ class Plugin:
             if lease.root.exists():
                 if container_pid() is not None:
                     raise RuntimeError("A previous plugin session is still closing")
-                await asyncio.to_thread(lease.recover)
+                await complete_thread(lease.recover)
         if self._overlay_recovery.manifest.exists() or self._session_recovery.manifest.exists():
             if container_pid() is not None:
                 raise RuntimeError("Waydroid has a pending second-screen transaction. Stop Waydroid before launching it again.")
-            await asyncio.to_thread(self._session_recovery.recover)
-            await asyncio.to_thread(self._overlay_recovery.recover)
+            await complete_thread(self._session_recovery.recover)
+            await complete_thread(self._overlay_recovery.recover)
         await self.start_service()
 
     def _uninstall_package(self, package: str, account_id: int | None = None) -> int | None:
@@ -1036,7 +1067,7 @@ class Plugin:
 
     async def uninstall_app(self, package: str, account_id: int | None = None) -> int | None:
         async with self._package_lock:
-            return await asyncio.to_thread(self._uninstall_package, package, account_id)
+            return await complete_thread(self._uninstall_package, package, account_id)
 
     def _remove_image(self, account_id: int | None) -> list[int]:
         user, uid, home = self._user()
@@ -1069,7 +1100,7 @@ class Plugin:
                 raise RuntimeError("WAYDROID_LAUNCH_ACTIVE")
             self._set_image_progress("stopping", None)
             try:
-                return await asyncio.to_thread(self._remove_image, account_id)
+                return await complete_thread(self._remove_image, account_id)
             finally:
                 self._image_progress = None
 
@@ -1085,7 +1116,7 @@ class Plugin:
         _, uid, _ = self._user()
         relay = Path(decky.DECKY_PLUGIN_DIR).resolve() / "bin/waydroid-wayland-relay"
         self._control = ServiceControl(
-            control_path(uid), uid, self._ensure_service, relay=relay,
+            control_path(uid), uid, self._session.ensure_service, relay=relay,
             on_launch=self._prepare_launch, on_policy=self._session.present,
             on_release=self._release_launch, start_launch=self._session.start,
             on_departure=self._session.depart, on_present=self._present_launch,
@@ -1166,4 +1197,5 @@ class Plugin:
                     decky.logger.warning("GPU metrics unavailable: %s", error)
                 self._metrics_error = str(error)
             await complete_thread(self._frame_limiter.sync, self._desired_fps, launch, guest,
-                                  force=force_frame_limit, package=package, prepare=prepare)
+                                  force=force_frame_limit, package=package, prepare=prepare,
+                                  active_packages=frozenset(self._session.presented_packages.values()))
