@@ -54,7 +54,9 @@ def close_fds(fds: list[int]) -> None:
 
 
 class Relay:
-    def __init__(self, listener: socket.socket, parent: str, coalesce: bool = False, resolution: tuple[int, int] | None = None):
+    def __init__(self, listener: socket.socket, parent: str, coalesce: bool = False, resolution: tuple[int, int] | None = None,
+                 on_draw=None):
+        self.on_draw = on_draw
         self.listener = listener
         self.parent = parent
         self.selector = selectors.DefaultSelector()
@@ -117,7 +119,7 @@ class Relay:
         host.setblocking(False)
         downstream, upstream = Endpoint(client), Endpoint(host)
         if listener.coalesce:
-            downstream.protocol = SurfaceCommits(listener.resolution)
+            downstream.protocol = SurfaceCommits(listener.resolution, self.on_draw)
             upstream.protocol = downstream.protocol
             upstream.upstream = True
         downstream.peer, upstream.peer = upstream, downstream
@@ -255,7 +257,10 @@ def main() -> int:
             os.chmod(path, 0o600)
             listener.listen(16)
             listener.setblocking(False)
-            relay = Relay(listener, parent, coalesce=True, resolution=resolution)
+            shown = Path(path).parent / "loading-shown"
+            # Tells the loading screen that Android drew its first frame.
+            relay = Relay(listener, parent, coalesce=True, resolution=resolution,
+                          on_draw=(lambda: shown.touch()) if host else None)
             if host and not bottom_primary:
                 external = discover_external_display(os.getuid(), primary=Path(parent))
                 if external:

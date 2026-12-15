@@ -18,6 +18,7 @@ SPINNER_SWEEP = 1.6
 # Landscape banner layout in artwork units, scaled to the screen
 BANNER_WIDTH, BANNER_HEIGHT, BANNER_ICON, BANNER_GAP, BANNER_FONT = 920, 430, 184, 36, 54
 POLL_MILLISECONDS = 200
+DRAW_GRACE_SECONDS = 20
 
 
 def parse():
@@ -150,6 +151,7 @@ def main() -> int:
     window.connect("destroy", Gtk.main_quit)
 
     owner = process_identity(args.owner)
+    shown = args.status.with_name("loading-shown")
 
     def poll():
         if owner is None or process_identity(args.owner) != owner:
@@ -159,9 +161,15 @@ def main() -> int:
             stage = args.status.read_text().strip()
         except OSError:
             stage = ""
-        if stage == "done":
+        if shown.exists():
             Gtk.main_quit()
             return False
+        if stage == "done":
+            # Keep covering the screen until Android draws, with a limit in case it never does.
+            state["done"] = state.get("done") or GLib.get_monotonic_time()
+            if GLib.get_monotonic_time() - state["done"] > DRAW_GRACE_SECONDS * 1e6:
+                Gtk.main_quit()
+                return False
         state["stage"] = stage or state["stage"]
         return True
 

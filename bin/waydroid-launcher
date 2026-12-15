@@ -44,6 +44,7 @@ flock 9
 # The first launch takes over the bottom screen right away, if it will show an app.
 loading_status="$shared_dir/loading-status"
 if [[ ! -f "$shared_ready" ]]; then
+  rm -f "$shared_dir/loading-shown"
   echo starting >"$loading_status"
   "$launcher_dir/waydroid-loading-screen" --package "$package" --primary "$parent_socket" --owner "$$" \
     --status "$loading_status" >>"$log_dir/loading.log" 2>&1 &
