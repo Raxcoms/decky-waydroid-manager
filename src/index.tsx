@@ -235,12 +235,14 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
     }
     launchSteamShortcut(app.shortcutId, requireSteamAccount(accountId));
   };
-  const companion = apps.find((candidate) => candidate.package === app.companionPackage);
   const saveCompanion = async (packageName: string | null) => {
     await setCompanionApp(app.package, packageName);
     setCompanion(packageName ?? undefined);
   };
-  const openMenu = () => {
+  // The menu content is fixed when it opens, so a mode change reopens it with the new state.
+  const openMenu = (current: AndroidApp = app) => {
+    const app = current;
+    const companion = apps.find((candidate) => candidate.package === app.companionPackage);
     const release = appListState.retainForOverlay();
     try {
       showContextMenu(
@@ -252,10 +254,10 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
             <MenuItem onSelected={run(add, async () => {}, setMessage)}>{t("addToSteam")}</MenuItem>
           )}
           <LaunchModeMenu mode={app.launchMode} available={secondScreenAvailable}
-            onSelect={(mode) => changeLaunchMode(async () => {
+            onSelect={(mode) => void changeLaunchMode(async () => {
               await setLaunchModeApp(app.package, mode);
               setLaunchMode(mode);
-            }, mode, setMessage)} />
+            }, mode, setMessage).then((ok) => ok && openMenu({ ...app, launchMode: mode, companionPackage: mode === "dual" ? app.companionPackage : undefined }))} />
           {app.launchMode === "dual" && <MenuItem onSelected={() => openModal(<CompanionAppModal app={app} apps={apps}
             companion={app.companionPackage} onSelect={saveCompanion}
             onError={(error) => reportError(error, setMessage)} />)}>
@@ -289,7 +291,7 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
   return (
     <PanelSectionRow>
       <Field ref={rowRef} label={app.name} description={app.package} icon={icon} padding="standard"
-        bottomSeparator={isLast ? "none" : "standard"} focusable highlightOnFocus onActivate={openMenu} />
+        bottomSeparator={isLast ? "none" : "standard"} focusable highlightOnFocus onActivate={() => openMenu()} />
     </PanelSectionRow>
   );
 }
@@ -423,8 +425,9 @@ function Content() {
     }
     launchSteamShortcut(status.waydroidShortcutId, requireSteamAccount(status.accountId));
   };
-  const openWaydroidMenu = () => {
-    if (!status) return;
+  const openWaydroidMenu = (current: Status | null = status) => {
+    if (!current) return;
+    const status = current;
     const release = appListState.retainForOverlay();
     try {
       showContextMenu(
@@ -436,10 +439,10 @@ function Content() {
             {status.waydroidShortcutId ? t("removeWaydroidShortcut") : t("addWaydroid")}
           </MenuItem>
           <LaunchModeMenu mode={status.launchMode} available={status.secondScreenAvailable}
-            onSelect={(mode) => changeLaunchMode(async () => {
+            onSelect={(mode) => void changeLaunchMode(async () => {
               await setLaunchModeContainer(mode);
-              setStatus((current) => current ? { ...current, launchMode: mode } : current);
-            }, mode, setMessage)} />
+              setStatus((latest) => latest ? { ...latest, launchMode: mode } : latest);
+            }, mode, setMessage).then((ok) => ok && openWaydroidMenu({ ...status, launchMode: mode }))} />
           <MenuItem onSelected={() => openModal(<ImageOperationModal
             operation="remove"
             perform={removeWaydroid}
@@ -486,7 +489,7 @@ function Content() {
               <ButtonItem
                 layout="below"
                 bottomSeparator="none"
-                onClick={openWaydroidMenu}
+                onClick={() => openWaydroidMenu()}
               >
                 {t("waydroidActions")}
               </ButtonItem>
