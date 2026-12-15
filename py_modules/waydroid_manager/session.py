@@ -48,6 +48,7 @@ class LaunchSession:
         self.lock = asyncio.Lock()
         self.capable: bool | None = None
         self.native_display = False
+        self.bottom_only = False
         self.requests: dict[tuple[int, str], bool] = {}
         self.companions: dict[tuple[int, str], str] = {}
         self.bottoms: dict[tuple[int, str], bool] = {}
@@ -68,18 +69,20 @@ class LaunchSession:
         async with self.lock:
             if launch.request is None:
                 raise RuntimeError("The Waydroid launch request is missing")
-            dual = self.services.enabled(launch.request.package)
+            enabled = self.services.enabled(launch.request.package)
             bottom = bool(self.services.bottom(launch.request.package))
-            # Either mode needs the external display, but only dual support pairs a companion app.
-            enabled = dual or bottom
-            companion = self.services.companion(launch.request.package) if dual and launch.request.package else None
+            # Without second screen support the bottom output becomes Android's only display.
+            bottom_only = bottom and not enabled
+            companion = self.services.companion(launch.request.package) if enabled and launch.request.package else None
             if companion:
                 self.companions[launch.process] = companion
-            if bottom:
+            if bottom and enabled:
                 self.bottoms[launch.process] = True
             if not owner:
                 if self.capable is None or (enabled and not self.capable):
                     raise RuntimeError("Close the running Waydroid shortcuts before enabling the second screen")
+                if bottom_only != self.bottom_only:
+                    raise RuntimeError("Close the running Waydroid shortcuts before changing the bottom screen setting")
                 self.requests[launch.process] = enabled
                 return
             await self.services.ensure_service()
@@ -94,8 +97,10 @@ class LaunchSession:
                 try:
                     _, uid, _ = self.services.user()
                     external = discover_external_display(uid, primary=steam_wayland_socket(uid))
-                    if external is None and enabled:
+                    if external is None and (enabled or bottom_only):
                         raise RuntimeError("The host has no available external Wayland display")
+                    if bottom_only:
+                        external = None
                     identity = await complete_thread(inspect_vendor, self.config, self.services.run,
                                                      display_resources=external is not None)
                     native = select_native(self.plugin / "bin/display-native", identity.sdk,
@@ -121,7 +126,7 @@ class LaunchSession:
                     resources[f"vendor/{HWC_PATH}"] = native.root / "hwcomposer.waydroid.so"
                     resources["vendor/lib64/libhwc2on1adapter.so"] = native.root / "libhwc2on1adapter.so"
                 except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-                    if enabled:
+                    if enabled or bottom_only:
                         raise
                     self.services.logger.info("Native display extensions unavailable for this session: %s", error)
                     external_relay = None
@@ -141,6 +146,7 @@ class LaunchSession:
             capable = external_relay is not None
             self.capable = capable
             self.native_display = native_display
+            self.bottom_only = bottom_only
             self.requests[launch.process] = enabled
 
     async def depart(self, launch: Launch) -> None:
@@ -231,6 +237,7 @@ class LaunchSession:
             finally:
                 self.capable = None
                 self.native_display = False
+                self.bottom_only = False
                 self.requests.clear()
                 self.companions.clear()
                 self.bottoms.clear()

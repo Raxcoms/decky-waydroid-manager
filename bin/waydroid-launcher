@@ -61,6 +61,8 @@ if [[ ! -S "$shared_socket" || ! -f "$shared_ready" ]]; then
       "${runtime_environment[@]}" \
       --setenv="XDG_RUNTIME_DIR=$runtime_dir" \
       --setenv="DISPLAY=$parent_display" \
+      --setenv="WAYDROID_MANAGER_MODE=$mode" \
+      --setenv="WAYDROID_MANAGER_PACKAGE=$package" \
       --setenv="WAYDROID_MANAGER_EXTERNAL_WAYLAND_DISPLAY=${WAYDROID_MANAGER_EXTERNAL_WAYLAND_DISPLAY:-}" \
       --setenv="WAYDROID_MANAGER_EXTERNAL_WAYLAND_ENV=${WAYDROID_MANAGER_EXTERNAL_WAYLAND_ENV:-}" \
       "${relay_command[@]}"

@@ -109,11 +109,11 @@ host advertises one. Choose **Launch on the top screen** to switch back.
   second-screen support turns the bottom option off.
 - **Apps with second-screen support:** the app opens on the bottom screen and its
   linked companion app opens on the top screen, the reverse of the default.
-- **Apps without second-screen support:** the app opens only on the bottom screen.
-  The top screen is not given any app, though the host may still show the
-  shortcut's Android window there.
+- **Without second-screen support:** the bottom screen is the only screen
+  Android sees. The Waydroid shortcut or app opens there and the top screen is
+  left to Steam, though Steam may still show the shortcut as running.
 
-Changes apply on the next launch, after closing running Android shortcuts.
+Changes apply on the next launch, after closing running Android shortcuts. Running shortcuts must all use the same bottom-screen setting.
 
 ### Link a companion app
 

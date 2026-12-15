@@ -44,6 +44,12 @@ class StateStore:
         return settings["container"] and not StateStore.second_screen_enabled(state)
 
     @staticmethod
+    def bottom_only(state: dict, package: str | None = None) -> bool:
+        """Whether Android's only display is the bottom screen."""
+        return (StateStore.bottom_screen_enabled(state, package)
+                and not StateStore.second_screen_enabled(state, package))
+
+    @staticmethod
     def shortcut_defaults() -> dict:
         return {"autoAddApps": False, "observedApps": [], "pendingApps": [], "shortcuts": {},
                 "removedShortcuts": [], "pendingRemovals": {}}

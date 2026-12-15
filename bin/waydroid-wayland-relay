@@ -24,6 +24,7 @@ from waydroid_manager.metrics import MetricsSocket
 from waydroid_manager.resolution import launch_resolution
 from waydroid_manager.control import control_path, service_connection
 from waydroid_manager.second_screen import discover_external_display
+from waydroid_manager.state import StateStore
 
 
 MAX_PENDING = 1024 * 1024
@@ -219,6 +220,16 @@ def main() -> int:
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     parent = parent_arg if os.path.isabs(parent_arg) else str(runtime / parent_arg)
     resolution = launch_resolution(os.environ.get("DISPLAY", ""))
+    bottom_primary = False
+    if host:
+        # Bottom screen launches without second screen support use that output as Android's only display.
+        package = os.environ.get("WAYDROID_MANAGER_PACKAGE") or None
+        bottom_primary = StateStore.bottom_only(StateStore(Path.home()).load(), package)
+        if bottom_primary:
+            bottom = discover_external_display(os.getuid(), primary=Path(parent))
+            if bottom is None:
+                raise SystemExit("The host has no available bottom screen output")
+            parent, resolution = str(bottom.socket), None
     if resolution:
         print(f"Steam game resolution: {resolution[0]}x{resolution[1]}", file=sys.stderr, flush=True)
     else:
@@ -245,7 +256,7 @@ def main() -> int:
             listener.listen(16)
             listener.setblocking(False)
             relay = Relay(listener, parent, coalesce=True, resolution=resolution)
-            if host:
+            if host and not bottom_primary:
                 external = discover_external_display(os.getuid(), primary=Path(parent))
                 if external:
                     external_path = Path(path).parent / "external"
