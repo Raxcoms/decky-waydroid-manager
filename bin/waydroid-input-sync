@@ -40,8 +40,20 @@ def main() -> None:
     active = None
     layout = nodes = None
     stopping = False
-    last_error = None
+    paused = False
     changes = FileEvents([Path("/dev/input"), Path("/run/udev"), Path("/run/udev/data")], input_event)
+
+    def pause(value):
+        def handler(*_):
+            nonlocal paused
+            paused = value
+            changes.wake()
+        return handler
+
+    # Steam panels own the controller while open, so Android stops seeing it.
+    signal.signal(signal.SIGUSR1, pause(True))
+    signal.signal(signal.SIGUSR2, pause(False))
+    last_error = None
     launch_handle = process_handle(launch)
     guest_handle = None
 
@@ -92,7 +104,7 @@ def main() -> None:
                         layout = RuntimeKeylayout(pid, root)
                         layout.open()
                         nodes = InputNodes(root)
-                    nodes.sync(controllers, shared)
+                    nodes.sync(controllers, shared, paused)
                 else:
                     release()
                 last_error = None

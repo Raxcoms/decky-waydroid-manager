@@ -98,6 +98,27 @@ class InputLayoutTests(unittest.TestCase):
                 self.assertEqual(original.read_bytes(), b"external replacement")
 
     @unittest.skipIf(os.name == "nt", "Requires Unix device metadata")
+    def test_paused_input_hides_every_controller_from_android_and_resumes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = root / "dev/input"
+            inputs.mkdir(parents=True)
+            (inputs / "event4").write_bytes(b"platform node")
+            alias = inputs / "waydroid-manager-event1"
+            steam = {"event1": ControllerDevice(0, "input1")}
+            shared = {"event4": ControllerDevice(0, "input4")}
+            with patch("waydroid_manager.input.os.mknod", side_effect=lambda path, *_: path.write_bytes(b"runtime node"), create=True), patch("waydroid_manager.input.os.chown", create=True), patch("waydroid_manager.input.stat.S_ISCHR", return_value=True):
+                nodes = InputNodes(root)
+                nodes.sync(steam, shared)
+                nodes.sync(steam, shared, paused=True)
+                self.assertFalse(alias.exists())
+                self.assertFalse((inputs / "event4").exists())
+                nodes.sync(steam, shared)
+                self.assertEqual(alias.read_bytes(), b"runtime node")
+                nodes.close(shared)
+                self.assertEqual((inputs / "event4").read_bytes(), b"platform node")
+
+    @unittest.skipIf(os.name == "nt", "Requires Unix device metadata")
     def test_ambiguous_controller_mapping_preserves_platform_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
