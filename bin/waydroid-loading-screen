@@ -108,10 +108,11 @@ def main() -> int:
         spinner = font * 0.8
         status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
         status_width, status_height = status.get_pixel_size()
-        # The icon and name share one centered row, with the spinner and status stacked below.
+        # The icon and name share one centered row, with the spinner and status in line below.
         row_height = max(side, title_height)
         space = font * 0.6
-        top = (height - (row_height + space + spinner + space * 0.5 + status_height)) / 2
+        progress = max(spinner, status_height)
+        top = (height - (row_height + space + progress)) / 2
         left = (width - (side + gap + title_width)) / 2
         context.set_source_surface(icon_surface, left + (side - fitted[0]) / 2, top + (row_height - fitted[1]) / 2)
         context.paint()
@@ -119,7 +120,8 @@ def main() -> int:
         y = top + row_height + space
         elapsed = (GLib.get_monotonic_time() - state["start"]) / 1e6
         angle = elapsed * 2 * math.pi / SPINNER_SWEEP
-        cx, cy, radius = width / 2, y + spinner / 2, spinner / 2 - font * 0.05
+        progress_left = (width - (spinner + font * 0.3 + status_width)) / 2
+        cx, cy, radius = progress_left + spinner / 2, y + progress / 2, spinner / 2 - font * 0.05
         context.new_path()
         context.set_line_width(font * 0.1)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -130,7 +132,7 @@ def main() -> int:
         context.new_path()
         context.arc(cx, cy, radius, angle, angle + math.pi * 0.7)
         context.stroke()
-        show(context, status, (width - status_width) / 2, y + spinner + space * 0.5, alpha=0.75)
+        show(context, status, progress_left + spinner + font * 0.3, y + (progress - status_height) / 2, alpha=0.75)
         return False
 
     window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
