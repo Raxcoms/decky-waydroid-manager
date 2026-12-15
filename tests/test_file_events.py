@@ -52,6 +52,8 @@ class FileEventTests(unittest.TestCase):
             self.assertFalse(matches(Path("/run/udev/data"), "c13:65"))
             self.assertFalse(matches(Path("/run/udev/data"), "+unrelated:device"))
         self.assertTrue(matches(Path("/dev/input"), "event4"))
+        self.assertTrue(matches(Path("/proc/123/root/dev/input"), "event7"))
+        self.assertFalse(matches(Path("/proc/123/root/dev/input"), ".waydroid-manager-input-x"))
         self.assertTrue(matches(Path("/run/udev"), "data"))
         self.assertFalse(matches(Path("/run/udev"), "queue"))
 

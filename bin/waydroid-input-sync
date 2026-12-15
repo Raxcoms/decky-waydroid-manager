@@ -28,8 +28,16 @@ from waydroid_manager.input import InputNodes, RuntimeKeylayout, controller_sour
 from waydroid_manager.file_events import FileEvents, process_handle
 
 
+HOST_WATCHES = [Path("/dev/input"), Path("/run/udev"), Path("/run/udev/data")]
+
+
+def guest_input(pid: int) -> Path:
+    return Path("/proc") / str(pid) / "root/dev/input"
+
+
 def input_event(path: Path, name: str) -> bool:
-    if path == Path("/dev/input"):
+    # The platform may publish its own copy of a shared controller into Android at any time.
+    if path == Path("/dev/input") or (path.name == "input" and path.parent.parent.name == "root"):
         return name.startswith("event") or not name
     if path == Path("/run/udev"):
         return name == "data" or not name
@@ -56,7 +64,7 @@ def main() -> None:
     active = None
     layout = nodes = None
     stopping = False
-    changes = FileEvents([Path("/dev/input"), Path("/run/udev"), Path("/run/udev/data")], input_event)
+    changes = FileEvents(HOST_WATCHES, input_event)
     pause["wake"] = changes.wake
     last_error = None
     launch_handle = process_handle(launch)
@@ -92,6 +100,7 @@ def main() -> None:
             try:
                 current = registered_guest(display)
                 pid = current[0] if current else None
+                changes.paths = [*HOST_WATCHES, guest_input(pid)] if pid else HOST_WATCHES
                 if current != active:
                     if guest_handle is not None:
                         os.close(guest_handle)
