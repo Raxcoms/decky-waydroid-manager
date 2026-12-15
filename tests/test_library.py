@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -516,6 +517,66 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([shortcut["key"] for shortcut in pending], ["example.app"])
 
 
+class LauncherIconTests(unittest.TestCase):
+    def setUp(self):
+        self.plugin = backend.Plugin()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        self.entries = self.home / ".local/share/applications"
+        self.icons = self.home / ".local/share/waydroid/data/icons"
+        self.entries.mkdir(parents=True)
+        self.icons.mkdir(parents=True)
+        self.plugin._user = lambda: ("user", 1000, self.home)
+        self.plugin._data_home = lambda home, uid: self.home / ".local/share"
+
+    def add_entry(self, package, icon=True):
+        (self.entries / f"waydroid.{package}.desktop").write_text(
+            f"[Desktop Entry]\nName=App\nExec=waydroid app launch {package}\nIcon={self.icons / (package + '.png')}\n")
+        if icon:
+            (self.icons / f"{package}.png").write_bytes(b"icon")
+
+    def test_launcher_entry_is_new_only_for_a_short_while(self):
+        self.add_entry("example.app")
+        self.assertTrue(self.plugin._entry_is_new(self.home, "example.app"))
+        old = time.time() - backend.ICON_WAIT_SECONDS - 1
+        os.utime(self.entries / "waydroid.example.app.desktop", (old, old))
+        self.assertFalse(self.plugin._entry_is_new(self.home, "example.app"))
+        self.assertFalse(self.plugin._entry_is_new(self.home, "missing.app"))
+
+    def test_artwork_waits_for_a_new_apps_icon_file_and_high_resolution_export(self):
+        self.add_entry("example.app", icon=False)
+        self.plugin._shortcut_ids = lambda *args: {"example.app": 7}
+        self.plugin._shortcuts_path = lambda home, account: self.home / "userdata/config/shortcuts.vdf"
+        self.plugin._validate_shortcut_key = lambda key: None
+        self.plugin._load_state = lambda home: {"artwork": {}, "companions": {}}
+        exported = []
+        self.plugin._artwork_icon = lambda home, package, icon: exported.append(icon) or (icon, False)
+        with patch.object(backend, "container_identity", return_value=(1, "x")):
+            self.assertEqual(self.plugin._shortcut_artwork(1, "example.app", 7)["roles"], [])
+            self.assertEqual(exported, [])
+            (self.icons / "example.app.png").write_bytes(b"icon")
+            self.assertEqual(self.plugin._shortcut_artwork(1, "example.app", 7)["roles"], [])
+            self.assertEqual(len(exported), 1)
+        with patch.object(backend, "container_identity", return_value=None):
+            self.assertTrue(self.plugin._shortcut_artwork(1, "example.app", 7)["roles"])
+
+    def test_new_launcher_icons_are_exported_once_their_files_exist(self):
+        self.add_entry("example.app", icon=False)
+        exported = []
+        self.plugin._artwork_icon = lambda home, package, icon: exported.append(package) or (icon, True)
+        def create_icon(seconds):
+            (self.icons / "example.app.png").write_bytes(b"icon")
+        with patch.object(backend.time, "sleep", side_effect=create_icon):
+            self.plugin._warm_launcher_icons(self.home, {"example.app"})
+        self.assertEqual(exported, ["example.app"])
+
+    def test_waiting_for_launcher_icons_is_bounded(self):
+        self.plugin._artwork_icon = lambda *args: self.fail("No icon was available")
+        with patch.object(backend, "ICON_WAIT_SECONDS", 0):
+            self.plugin._warm_launcher_icons(self.home, {"missing.app"})
+
+
 class PackageSessionTests(unittest.TestCase):
     def setUp(self):
         self.plugin = backend.Plugin()
@@ -748,6 +809,7 @@ class PackageSessionTests(unittest.TestCase):
                         return {"install-create": "Success: created install session [42]", "install-write": "Success: streamed 100 bytes", "install-commit": result, "install-abandon": "Success"}[command[4]]
                     return self.run_command(command, **kwargs)
                 self.plugin._run = run
+                self.plugin._warm_launcher_icons = lambda *args: None
                 self.plugin._commit_package_install = lambda session, *args: run(["waydroid", "shell", "--", "pm", "install-commit", session])
                 if result == "Success":
                     with patch("waydroid_manager.state.os.chown", create=True):

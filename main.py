@@ -48,6 +48,7 @@ from waydroid_manager.user_files import open_as_user, run_as_user
 WAYDROID_DIR = CONFIG_DIR
 SESSION_START_ATTEMPTS = 3
 SESSION_RETRY_DELAY_SECONDS = 5
+ICON_WAIT_SECONDS = 20
 MAX_ICON_BYTES = 2 * 1024 * 1024
 WAYDROID_SHORTCUT_KEY = "waydroid"
 
@@ -646,10 +647,12 @@ class Plugin:
             return cached, False
         identity = container_identity()
         if not identity:
+            decky.logger.info("No running container to export the launcher icon of %s from", package)
             return fallback, False
         try:
             user = self._run(["waydroid", "shell", "--", "cmd", "activity", "get-current-user"]).strip()
             if not user.isdecimal():
+                decky.logger.warning("Android did not report its current user for the %s icon: %r", package, user[:80])
                 return fallback, False
             helper = Path(decky.DECKY_PLUGIN_DIR) / "bin/waydroid-verifier.dex"
             output = run_dex(self._run, helper, container_identity, identity,
@@ -663,6 +666,29 @@ class Plugin:
             decky.logger.warning("Could not export the launcher icon for %s: %s", package, error)
             return fallback, False
 
+    def _entry_is_new(self, home: Path, package: str) -> bool:
+        # Android writes the launcher entry a moment before its icon file, and its icon export needs a booted guest.
+        entry = self._data_home(home, home.stat().st_uid) / "applications" / f"waydroid.{package}.desktop"
+        try:
+            return time.time() - entry.stat().st_mtime < ICON_WAIT_SECONDS
+        except OSError:
+            return False
+
+    def _warm_launcher_icons(self, home: Path, packages: set[str]) -> None:
+        # The temporary session closes right after an install, so export the icons while Android is up.
+        data_home = self._data_home(home, home.stat().st_uid)
+        deadline = time.monotonic() + ICON_WAIT_SECONDS
+        pending = set(packages)
+        while pending:
+            for app in app_exports(home, data_home=data_home):
+                icon = self._icon_data_uri(app.icon, data_home) if app.package in pending else ""
+                if icon:
+                    self._artwork_icon(home, app.package, icon)
+                    pending.discard(app.package)
+            if not pending or time.monotonic() >= deadline:
+                return
+            time.sleep(1)
+
     def _shortcut_artwork(self, account_id: int, key: str, app_id: int) -> dict[str, Any]:
         self._validate_shortcut_key(key)
         _, _, home = self._user()
@@ -673,7 +699,13 @@ class Plugin:
             raise RuntimeError("The Steam artwork directory is outside the user home")
         roles, clear_logo = artwork_updates(home, grid, app_id, self._load_state(home)["artwork"])
         app = next(iter(self._desktop_entries(package=key, include_icons=True)), None) if key != WAYDROID_SHORTCUT_KEY else None
+        waiting = {"roles": [], "clearLogo": False, "ready": False, "name": app["name"] if app else "", "icon": ""}
+        new = app is not None and self._entry_is_new(home, key)
+        if new and not app["icon"]:
+            return waiting
         icon, upgraded = self._artwork_icon(home, key, app["icon"]) if app else ("", False)
+        if new and icon == app["icon"] and container_identity():
+            return waiting
         if upgraded:
             roles, clear_logo = artwork_updates(home, grid, app_id, self._load_state(home)["artwork"], ARTWORK_VERSION + 1)
         available = app is not None or key == WAYDROID_SHORTCUT_KEY
@@ -948,13 +980,14 @@ class Plugin:
         path = self._install_file(value)
         _, _, home = self._user()
         report = lambda stage: self._set_package_progress("install", value, stage)
+        known = set(self._load_state(home).get("removableApps", []))
         try:
             with open_as_user(self._user_files_helper(), home, path) as source, zipfile.ZipFile(source) as archive:
                 members = apk_members(archive, path.suffix.lower())
                 with self._package_session(report, verify=True), stage_apks(archive, members) as parts:
                     report("installing")
                     install_apks(self._run, parts, commit=lambda session: self._commit_package_install(session, value))
-                    self._removable_packages()
+                    self._warm_launcher_icons(home, self._removable_packages() - known)
         except zipfile.BadZipFile as error:
             raise RuntimeError("INVALID_PACKAGE_ARCHIVE") from error
         except RuntimeError as error:
