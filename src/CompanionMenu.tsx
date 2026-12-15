@@ -24,7 +24,7 @@ export function CompanionMenu({ app, apps, onSelect }: Props) {
   return <MenuGroup label={`${t("companionApp")}: ${name}`}>
     <SubmenuOption selected={current === null} onSelect={() => void select(null)}>{t("defaultCompanion")}</SubmenuOption>
     {apps.filter((candidate) => candidate.package !== app.package).map((candidate) => (
-      <SubmenuOption key={candidate.package} selected={candidate.package === current} onSelect={() => void select(candidate.package)}>
+      <SubmenuOption key={candidate.package} icon={candidate.icon} selected={candidate.package === current} onSelect={() => void select(candidate.package)}>
         {candidate.name}
       </SubmenuOption>
     ))}
