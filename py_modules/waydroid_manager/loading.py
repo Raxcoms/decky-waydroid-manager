@@ -15,8 +15,8 @@ LOGO = Path(__file__).with_name("waydroid-logo.svg")
 FALLBACK_COLORS = ("#292929", "#171717")
 
 LABELS = {
-    "en": {"starting": "Starting Waydroid", "booting": "Starting Android", "opening": "Opening {name}"},
-    "pt": {"starting": "Iniciando o Waydroid", "booting": "Iniciando o Android", "opening": "Abrindo {name}"},
+    "en": {"starting": "Starting Waydroid", "booting": "Starting Android", "opening": "Launching {name}"},
+    "pt": {"starting": "Iniciando o Waydroid", "booting": "Iniciando o Android", "opening": "Iniciando {name}"},
 }
 
 
