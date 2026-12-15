@@ -34,7 +34,7 @@ from waydroid_manager.legacy_overlay import LegacyOverlayRecovery
 from waydroid_manager.legacy_session import LegacySessionRecovery
 from waydroid_manager.session import LaunchSession, SessionServices
 from waydroid_manager.state import StateStore
-from waydroid_manager.android_session import start_session_unit, unit_state_command, wait_until_idle
+from waydroid_manager.android_session import SessionDied, start_session_unit, unit_state_command, wait_until_idle
 from waydroid_manager.async_work import complete_thread
 from waydroid_manager.display_payload import inspect_vendor
 from waydroid_manager.display_resources import prepare_payload
@@ -47,7 +47,6 @@ from waydroid_manager.user_files import open_as_user, run_as_user
 
 WAYDROID_DIR = CONFIG_DIR
 SESSION_START_ATTEMPTS = 3
-SESSION_EARLY_FAILURE_SECONDS = 60
 SESSION_RETRY_DELAY_SECONDS = 5
 MAX_ICON_BYTES = 2 * 1024 * 1024
 WAYDROID_SHORTCUT_KEY = "waydroid"
@@ -854,18 +853,16 @@ class Plugin:
                 if attempt:
                     unit = f"waydroid-manager-package-{uuid.uuid4().hex}"
                     unit_status = unit_state_command(user_command, unit)
-                started = time.monotonic()
                 # Session start keeps Android hidden until an app or the full UI is requested.
                 start_session_unit(self._run, user_command, unit, wayland)
                 try:
                     self._wait_for_android(progress, unit_status, verify=verify)
                     break
-                except RuntimeError as error:
+                except SessionDied:
                     # A session that dies at once is usually the leftover of a shortcut closed while it was starting.
                     self._log_session_failure(user_command, unit)
-                    early = time.monotonic() - started < SESSION_EARLY_FAILURE_SECONDS
-                    if str(error) != "WAYDROID_START_FAILED" or not early or attempt == SESSION_START_ATTEMPTS - 1:
-                        raise
+                    if attempt == SESSION_START_ATTEMPTS - 1:
+                        raise RuntimeError("WAYDROID_START_FAILED") from None
                     self._cleanup_package_session(user_command, unit, unit_status, True)
                     time.sleep(SESSION_RETRY_DELAY_SECONDS)
             with keep_package_guest_running(self._run):
@@ -923,7 +920,7 @@ class Plugin:
                 except subprocess.TimeoutExpired:
                     state = None
                 if state is not None and state not in {"active", "activating"}:
-                    raise RuntimeError("WAYDROID_START_FAILED")
+                    raise SessionDied("WAYDROID_START_FAILED")
             else:
                 self._require_session()
             time.sleep(1)

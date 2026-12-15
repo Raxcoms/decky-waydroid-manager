@@ -26,12 +26,12 @@ class SessionIdleTests(unittest.TestCase):
 
     def test_waiting_ends_once_the_leftover_session_is_gone(self):
         run, calls = runner([True, True, False], ["STOPPED"])
-        self.assertTrue(wait_until_idle(run, timeout=5, sleep=lambda seconds: None))
+        self.assertTrue(wait_until_idle(run, 5, sleep=lambda seconds: None))
         self.assertEqual(sum(command[0] == "pgrep" for command in calls), 3)
 
     def test_waiting_gives_up_after_the_timeout(self):
         run, _ = runner([True] * 1000, ["STOPPED"])
-        self.assertFalse(wait_until_idle(run, timeout=0, sleep=lambda seconds: None))
+        self.assertFalse(wait_until_idle(run, 0, sleep=lambda seconds: None))
 
     def test_session_unit_keeps_its_control_group_and_stop_timeout(self):
         calls = []

@@ -29,17 +29,16 @@ def session_idle(run: Run) -> bool:
     return re.search(r"^Session:\s*STOPPED$", run(["waydroid", "status"], timeout=5), re.MULTILINE) is not None
 
 
-def wait_until_idle(run: Run, timeout: float = 60, sleep: Callable[[float], None] = time.sleep) -> bool:
-    deadline = time.monotonic() + timeout
-    while True:
+def wait_until_idle(run: Run, seconds: int = 60, sleep: Callable[[float], None] = time.sleep) -> bool:
+    for remaining in range(seconds, -1, -1):
         try:
             if session_idle(run):
                 return True
         except (OSError, RuntimeError, subprocess.SubprocessError):
             pass
-        if time.monotonic() >= deadline:
-            return False
-        sleep(1)
+        if remaining:
+            sleep(1)
+    return False
 
 
 def start_session_unit(run: Run, user_command: list[str], unit: str, wayland: object) -> None:
@@ -47,6 +46,10 @@ def start_session_unit(run: Run, user_command: list[str], unit: str, wayland: ob
         *user_command, "systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}", *SESSION_PROPERTIES,
         "env", f"WAYLAND_DISPLAY={wayland}", "waydroid", "session", "start",
     ])
+
+
+class SessionDied(RuntimeError):
+    """The Android session unit exited before Android became ready."""
 
 
 def unit_state_command(user_command: list[str], unit: str) -> list[str]:
