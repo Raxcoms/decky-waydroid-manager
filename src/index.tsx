@@ -187,6 +187,18 @@ function AppMenu({ release, ...props }: MenuProps & { release: () => void }) {
   return <Menu {...props} />;
 }
 
+async function changeLaunchMode(apply: () => Promise<void>, mode: LaunchMode, setMessage: (message: string | null) => void) {
+  try {
+    if (mode !== "top") setMessage(t("displayPreparing"));
+    await apply();
+    setMessage(null);
+    return true;
+  } catch (error) {
+    reportError(error, setMessage);
+    return false;
+  }
+}
+
 type AppRowProps = {
   app: AndroidApp;
   accountId: number | null;
@@ -240,11 +252,10 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
             <MenuItem onSelected={run(add, async () => {}, setMessage)}>{t("addToSteam")}</MenuItem>
           )}
           <LaunchModeMenu mode={app.launchMode} available={secondScreenAvailable}
-            onSelect={(mode) => void run(async () => {
-              if (mode !== "top") setMessage(t("displayPreparing"));
+            onSelect={(mode) => changeLaunchMode(async () => {
               await setLaunchModeApp(app.package, mode);
               setLaunchMode(mode);
-            }, async () => {}, setMessage)()} />
+            }, mode, setMessage)} />
           {app.launchMode === "dual" && <MenuItem onSelected={() => openModal(<CompanionAppModal app={app} apps={apps}
             companion={app.companionPackage} onSelect={saveCompanion}
             onError={(error) => reportError(error, setMessage)} />)}>
@@ -425,11 +436,10 @@ function Content() {
             {status.waydroidShortcutId ? t("removeWaydroidShortcut") : t("addWaydroid")}
           </MenuItem>
           <LaunchModeMenu mode={status.launchMode} available={status.secondScreenAvailable}
-            onSelect={(mode) => void run(async () => {
-              if (mode !== "top") setMessage(t("displayPreparing"));
+            onSelect={(mode) => changeLaunchMode(async () => {
               await setLaunchModeContainer(mode);
               setStatus((current) => current ? { ...current, launchMode: mode } : current);
-            }, async () => {}, setMessage)()} />
+            }, mode, setMessage)} />
           <MenuItem onSelected={() => openModal(<ImageOperationModal
             operation="remove"
             perform={removeWaydroid}
