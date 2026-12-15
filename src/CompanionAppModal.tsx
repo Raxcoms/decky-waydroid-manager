@@ -41,7 +41,7 @@ export function CompanionAppModal({ app, apps, onSelect, onError, closeModal }: 
   const close = () => { if (!running.current) closeModal?.(); };
   return <ConfirmModal
     strTitle={t("linkCompanion")}
-    strDescription={t("companionDescription", { name: app.name })}
+    strDescription={t(app.bottomScreen ? "companionDescriptionTop" : "companionDescription", { name: app.name })}
     strOKButtonText={t("linkCompanion")}
     strCancelButtonText={t("cancel")}
     bOKDisabled={!selected || busy}

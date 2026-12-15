@@ -176,6 +176,35 @@ class LaunchPolicyTests(unittest.TestCase):
         self.assertIn("example.app/.MainActivity", starts[1])
         self.assertEqual(self.writes[0], ["setprop", "waydroid.active_apps", "Waydroid"])
 
+    def test_bottom_screen_swaps_the_app_and_companion_displays(self):
+        self.activities["android.intent.category.INFO"] = ["companion.app/.MainActivity"]
+        self.policy.save("app")
+        self.policy.present("example.app", whole_display=True, companion="companion.app", secondary_display="7", bottom=True)
+        starts = [command for command in self.writes if command[:2] == ["am", "start"]]
+        self.assertEqual([command[command.index("--display") + 1] for command in starts], ["0", "7"])
+        self.assertIn("companion.app/.MainActivity", starts[0])
+        self.assertIn("example.app/.MainActivity", starts[1])
+
+    def test_bottom_screen_launches_only_on_the_secondary_display(self):
+        self.policy.save("app")
+        self.policy.present("example.app", whole_display=True, secondary_display="7", bottom=True)
+        starts = [command for command in self.writes if command[:2] == ["am", "start"]]
+        self.assertEqual([command[command.index("--display") + 1] for command in starts], ["7"])
+
+    def test_bottom_screen_container_opens_home_on_the_secondary_display(self):
+        self.policy.save("full")
+        self.policy.present(None, whole_display=True, secondary_display="7", bottom=True)
+        starts = [command for command in self.writes if command[:2] == ["am", "start"]]
+        self.assertEqual([command[command.index("--display") + 1] for command in starts], ["7"])
+        self.assertIn("android.intent.category.HOME", starts[0])
+
+    def test_bottom_screen_requires_a_secondary_display(self):
+        self.policy.save("app")
+        for display in (None, "0"):
+            with self.assertRaisesRegex(RuntimeError, "secondary display"):
+                self.policy.present("example.app", secondary_display=display, bottom=True)
+        self.assertEqual(self.writes, [])
+
     def test_companion_cannot_target_primary_or_full_container(self):
         self.policy.save("app")
         for package, display in ((None, "7"), ("example.app", None), ("example.app", "0")):

@@ -1,4 +1,4 @@
-import { getStatus, listApps, installGapps, startService, stopService, restartService, uninstallApp, getWaydroidShortcut, getAppShortcut, removeShortcutRecord, setAutoAddApps, setSecondScreenContainer, setSecondScreenApp, setCompanionApp, pendingAutoShortcuts, legacyShortcuts, removeWaydroidImage, installPackage, type Status, type AndroidApp } from "./backend";
+import { setBottomScreenApp, setBottomScreenContainer, getStatus, listApps, installGapps, startService, stopService, restartService, uninstallApp, getWaydroidShortcut, getAppShortcut, removeShortcutRecord, setAutoAddApps, setSecondScreenContainer, setSecondScreenApp, setCompanionApp, pendingAutoShortcuts, legacyShortcuts, removeWaydroidImage, installPackage, type Status, type AndroidApp } from "./backend";
 import { addToSteam, removeFromSteam, launchSteamShortcut, requireSteamAccount, retrySteamShortcutRemovals, updateSteamShortcut } from "./steam";
 import { definePlugin, FileSelectionType, openFilePicker, toaster, useQuickAccessVisible } from "@decky/api";
 import {
@@ -193,13 +193,14 @@ type AppRowProps = {
   setShortcutId: (id?: number) => void;
   onUninstalled: () => void;
   setSecondScreen: (enabled: boolean) => void;
+  setBottomScreen: (enabled: boolean) => void;
   secondScreenAvailable: boolean;
   apps: AndroidApp[];
   setCompanion: (packageName?: string) => void;
   setMessage: (message: string | null) => void;
 };
 
-function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, setSecondScreen, secondScreenAvailable, apps, setCompanion, setMessage }: AppRowProps) {
+function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, setSecondScreen, setBottomScreen, secondScreenAvailable, apps, setCompanion, setMessage }: AppRowProps) {
   const add = async () => {
     const account = requireSteamAccount(accountId);
     const shortcut = await getAppShortcut(account, app.package);
@@ -247,6 +248,16 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
               }}
             />);
           }}>{app.secondScreen ? t("disableSecondScreen") : t("enableSecondScreen")}</MenuItem>}
+          {(secondScreenAvailable || app.bottomScreen) && <MenuItem onSelected={() => {
+            openModal(<ImageOperationModal
+              operation={app.bottomScreen ? "disableBottom" : "enableBottom"}
+              onError={(error) => reportError(error, setMessage)}
+              perform={async () => {
+                await setBottomScreenApp(app.package, !app.bottomScreen);
+                setBottomScreen(!app.bottomScreen);
+              }}
+            />);
+          }}>{app.bottomScreen ? t("disableBottomScreen") : t("enableBottomScreen")}</MenuItem>}
           {app.secondScreen && <MenuItem onSelected={app.companionPackage
             ? run(() => saveCompanion(null), async () => {}, setMessage)
             : () => openModal(<CompanionAppModal app={app} apps={apps} onSelect={saveCompanion}
@@ -434,10 +445,22 @@ function Content() {
               onError={(error) => reportError(error, setMessage)}
               perform={async () => {
                 await setSecondScreenContainer(!status.secondScreen);
-                setStatus((current) => current ? { ...current, secondScreen: !status.secondScreen } : current);
+                setStatus((current) => current ? { ...current, secondScreen: !status.secondScreen,
+                  bottomScreen: status.secondScreen ? current.bottomScreen : false } : current);
               }}
             />);
           }}>{status.secondScreen ? t("disableFullSecondScreen") : t("enableFullSecondScreen")}</MenuItem>}
+          {!status.secondScreen && (status.secondScreenAvailable || status.bottomScreen) && <MenuItem onSelected={() => {
+            openModal(<ImageOperationModal
+              operation={status.bottomScreen ? "disableBottom" : "enableBottom"}
+              title={t(status.bottomScreen ? "disableFullBottomScreen" : "enableFullBottomScreen")}
+              onError={(error) => reportError(error, setMessage)}
+              perform={async () => {
+                await setBottomScreenContainer(!status.bottomScreen);
+                setStatus((current) => current ? { ...current, bottomScreen: !status.bottomScreen } : current);
+              }}
+            />);
+          }}>{status.bottomScreen ? t("disableFullBottomScreen") : t("enableFullBottomScreen")}</MenuItem>}
           <MenuItem onSelected={() => openModal(<ImageOperationModal
             operation="remove"
             perform={removeWaydroid}
@@ -551,6 +574,7 @@ function Content() {
               setShortcutId={(id) => setApps((current) => current.map((item) => item.package === app.package ? { ...item, shortcutId: id } : item))}
               onUninstalled={() => setApps((current) => current.filter((item) => item.package !== app.package).map((item) => item.companionPackage === app.package ? { ...item, companionPackage: undefined } : item))}
               setSecondScreen={(enabled) => setApps((current) => current.map((item) => item.package === app.package ? { ...item, secondScreen: enabled } : item))}
+              setBottomScreen={(enabled) => setApps((current) => current.map((item) => item.package === app.package ? { ...item, bottomScreen: enabled } : item))}
               secondScreenAvailable={status?.secondScreenAvailable === true}
               setMessage={setMessage}
             />

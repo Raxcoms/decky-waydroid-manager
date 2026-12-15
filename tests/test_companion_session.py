@@ -19,6 +19,18 @@ class CompanionSessionTests(unittest.IsolatedAsyncioTestCase):
         companion.return_value = "changed.app"
         self.assertEqual(session.companions, {(1, "start"): "other.app"})
 
+    async def test_bottom_screen_launches_need_the_external_display_without_a_companion(self):
+        companion = Mock(return_value="other.app")
+        services = SessionServices(Mock(), None, None, None, lambda package: False, companion=companion,
+                                   bottom=lambda package: package == "bottom.app")
+        session = LaunchSession(Path("config"), Path("plugin"), services)
+        session.capable = True
+        for pid, package in ((1, "bottom.app"), (2, "top.app")):
+            await session.start(Launch((pid, "start"), Path("socket"), LaunchRequest("app", package)), False)
+        companion.assert_not_called()
+        self.assertEqual(session.requests, {(1, "start"): True, (2, "start"): False})
+        self.assertEqual(session.bottoms, {(1, "start"): True})
+
     async def test_departure_keeps_packages_used_by_other_launches(self):
         run = Mock()
         session = LaunchSession(Path("config"), Path("plugin"), SessionServices(run, None, None, None, None))

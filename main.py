@@ -64,7 +64,8 @@ class Plugin:
         self._session = LaunchSession(
             WAYDROID_DIR, Path(decky.DECKY_PLUGIN_DIR),
             SessionServices(self._run, self._run_user_session, self._ensure_service,
-                            self._user, self._second_screen_enabled, companion=self._companion_app),
+                            self._user, self._second_screen_enabled, companion=self._companion_app,
+                            bottom=self._bottom_screen_enabled),
         )
 
     def _run_user_session(self, command: list[str], timeout: int = 30) -> str:
@@ -74,6 +75,10 @@ class Plugin:
     def _second_screen_enabled(self, package: str | None) -> bool:
         _, _, home = self._user()
         return StateStore.second_screen_enabled(self._load_state(home), package)
+
+    def _bottom_screen_enabled(self, package: str | None) -> bool:
+        _, _, home = self._user()
+        return StateStore.bottom_screen_enabled(self._load_state(home), package)
 
     def _second_screen_available(self) -> bool:
         _, uid, _ = self._user()
@@ -295,6 +300,7 @@ class Plugin:
             "shortcutId": shortcut_ids.get(app.package),
             "removable": app.package in removable,
             "secondScreen": StateStore.second_screen_enabled(state, app.package),
+            "bottomScreen": StateStore.bottom_screen_enabled(state, app.package),
             "companionPackage": state["companions"].get(app.package),
         } for app in app_exports(home, package, data_home=data_home)]
         return sorted(apps, key=lambda app: app["name"].casefold())
@@ -316,6 +322,7 @@ class Plugin:
             "sessionAvailable": steam_wayland_socket(uid) is not None,
             "autoAddApps": history["autoAddApps"],
             "secondScreen": StateStore.second_screen_enabled(state),
+            "bottomScreen": StateStore.bottom_screen_enabled(state),
             "secondScreenAvailable": self._second_screen_available(),
             "accountId": account_id,
             "userHome": str(home),
@@ -398,6 +405,32 @@ class Plugin:
             await self._prepare_second_screen()
         with self._edit_state(home) as state:
             StateStore.second_screen(state)["container"] = enabled
+            if enabled:
+                state["bottomScreen"]["container"] = False
+
+    async def set_bottom_screen_container(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise RuntimeError("Invalid bottom screen setting")
+        _, _, home = self._user()
+        if enabled:
+            await self._prepare_second_screen()
+        with self._edit_state(home) as state:
+            if enabled and StateStore.second_screen_enabled(state):
+                raise RuntimeError("Disable second screen support before using the bottom screen")
+            state["bottomScreen"]["container"] = enabled
+
+    async def set_bottom_screen_app(self, package: str, enabled: bool) -> None:
+        if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package) or type(enabled) is not bool:
+            raise RuntimeError("Invalid bottom screen setting")
+        _, _, home = self._user()
+        if enabled:
+            await self._prepare_second_screen()
+        with self._edit_state(home) as state:
+            apps = state["bottomScreen"]["apps"]
+            if enabled:
+                apps[package] = True
+            else:
+                apps.pop(package, None)
 
     async def set_second_screen_app(self, package: str, enabled: bool) -> None:
         if not PACKAGE_RE.fullmatch(package) or type(enabled) is not bool:
@@ -1052,9 +1085,11 @@ class Plugin:
                 self._forget_app_history(state["legacy"], package)
         if package is None:
             state["secondScreen"] = StateStore.second_screen_defaults()
+            state["bottomScreen"] = StateStore.second_screen_defaults()
             state["companions"] = {}
         else:
             StateStore.second_screen(state)["apps"].pop(package, None)
+            state["bottomScreen"]["apps"].pop(package, None)
             state["companions"] = {primary: companion for primary, companion in state["companions"].items()
                                    if package not in (primary, companion)}
         return active_ids

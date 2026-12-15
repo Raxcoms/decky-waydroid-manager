@@ -35,6 +35,7 @@ class SessionServices:
     enabled: Callable
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger(__name__))
     companion: Callable = lambda package: None
+    bottom: Callable = lambda package: False
 
 
 class LaunchSession:
@@ -49,6 +50,7 @@ class LaunchSession:
         self.native_display = False
         self.requests: dict[tuple[int, str], bool] = {}
         self.companions: dict[tuple[int, str], str] = {}
+        self.bottoms: dict[tuple[int, str], bool] = {}
         self.external_display: str | None = None
         self.display_users: set[tuple[int, str]] = set()
         self.presented_users: set[tuple[int, str]] = set()
@@ -66,10 +68,15 @@ class LaunchSession:
         async with self.lock:
             if launch.request is None:
                 raise RuntimeError("The Waydroid launch request is missing")
-            enabled = self.services.enabled(launch.request.package)
-            companion = self.services.companion(launch.request.package) if enabled and launch.request.package else None
+            dual = self.services.enabled(launch.request.package)
+            bottom = bool(self.services.bottom(launch.request.package))
+            # Either mode needs the external display, but only dual support pairs a companion app.
+            enabled = dual or bottom
+            companion = self.services.companion(launch.request.package) if dual and launch.request.package else None
             if companion:
                 self.companions[launch.process] = companion
+            if bottom:
+                self.bottoms[launch.process] = True
             if not owner:
                 if self.capable is None or (enabled and not self.capable):
                     raise RuntimeError("Close the running Waydroid shortcuts before enabling the second screen")
@@ -141,6 +148,7 @@ class LaunchSession:
             self.presented_packages.pop(launch.process, None)
             registered = self.requests.pop(launch.process, None) is not None
             companion = self.companions.pop(launch.process, None)
+            self.bottoms.pop(launch.process, None)
             try:
                 request = launch.request
                 if registered and request and request.package and self.control and session_uses_socket(launch.display):
@@ -203,7 +211,8 @@ class LaunchSession:
             if not session_uses_socket(launch.display) or launch.process not in self.requests:
                 raise RuntimeError("Waydroid launch is no longer active")
             await complete_thread(self.policy.present, launch.request.package, whole_display=self.native_display,
-                                  companion=self.companions.get(launch.process), secondary_display=self.external_display)
+                                  companion=self.companions.get(launch.process), secondary_display=self.external_display,
+                                  bottom=self.bottoms.get(launch.process, False))
             if self.control is not None and launch.process not in self.control.launches:
                 raise RuntimeError("Waydroid launch is no longer active")
             if self.requests.get(launch.process):
@@ -224,6 +233,7 @@ class LaunchSession:
                 self.native_display = False
                 self.requests.clear()
                 self.companions.clear()
+                self.bottoms.clear()
                 self.external_display = None
                 self.display_users.clear()
                 self.presented_users.clear()

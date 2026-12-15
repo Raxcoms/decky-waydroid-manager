@@ -163,25 +163,31 @@ class LaunchPolicy:
         self.saved = None
 
     def present(self, package: str | None, whole_display: bool = False,
-                companion: str | None = None, secondary_display: str | None = None) -> None:
+                companion: str | None = None, secondary_display: str | None = None, bottom: bool = False) -> None:
         if self.saved is None or self.identify() != self.saved[0]:
             raise RuntimeError("WAYDROID_NOT_RUNNING")
         intent = ["-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"]
         if package:
             intent = self._app_intent(package)
         companion_intent = None
+        if companion or bottom:
+            if not secondary_display or secondary_display == DEFAULT_DISPLAY:
+                raise RuntimeError("The launch requires a secondary display")
         if companion:
-            if not package or companion == package or not secondary_display or secondary_display == DEFAULT_DISPLAY:
+            if not package or companion == package:
                 raise RuntimeError("The companion app requires a secondary display")
             companion_intent = self._app_intent(companion)
+        # The bottom screen swaps the displays, so the companion moves to the top.
+        primary_display = secondary_display if bottom else DEFAULT_DISPLAY
+        companion_display = DEFAULT_DISPLAY if bottom else secondary_display
         # Dual-display sessions present Android outputs, without depending on task-layer metadata.
         active = "Waydroid" if whole_display else package or "Waydroid"
         self.android("setprop", "waydroid.active_apps", active)
         self.android("settings", "put", "global", "policy_control", self.saved[2])
         if companion_intent:
-            self._start_activity(companion, secondary_display, companion_intent)
+            self._start_activity(companion, companion_display, companion_intent)
         # Present the primary app last so Android keeps it as the focused display.
-        self._start_activity(package, DEFAULT_DISPLAY, intent)
+        self._start_activity(package, primary_display, intent)
 
     def _start_activity(self, package: str | None, display: str, intent: list[str]) -> None:
         command = ["am", "start", "-W", "--user", "current", "--display", display, *intent]

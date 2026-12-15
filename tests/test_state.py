@@ -75,6 +75,20 @@ class StateStoreTests(unittest.TestCase):
             store.save(store.load())
             self.assertFalse(store.path.parent.exists())
 
+    def test_bottom_screen_container_yields_to_second_screen_support(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(Path(directory))
+            store.path.parent.mkdir(parents=True)
+            store.path.write_text(json.dumps({
+                "bottomScreen": {"container": True, "apps": {"example.app": True, "bad/package": True}},
+            }))
+            state = store.load()
+            self.assertTrue(StateStore.bottom_screen_enabled(state))
+            self.assertTrue(StateStore.bottom_screen_enabled(state, "example.app"))
+            self.assertFalse(StateStore.bottom_screen_enabled(state, "bad/package"))
+            state["secondScreen"]["container"] = True
+            self.assertFalse(StateStore.bottom_screen_enabled(state))
+
     @unittest.skipIf(os.name == "nt", "Requires Unix symlinks")
     def test_state_directory_cannot_escape_the_user_home(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -97,11 +97,29 @@ configuration. A compatible Waydroid image and host secondary output are require
 see [second screen support](dual-screen-investigation.md) for compatibility and
 cleanup details.
 
+### Launch on the bottom screen
+
+Choose **Launch on the bottom screen** from an app's menu, or **Launch the
+Waydroid shortcut on the bottom screen** from **Waydroid actions**. The option
+uses the same secondary output as second-screen support and appears when the
+host advertises one. Choose **Launch on the top screen** to switch back.
+
+- **Waydroid shortcut:** the option is hidden while second-screen support is
+  enabled for it, because that mode already uses both screens. Enabling
+  second-screen support turns the bottom option off.
+- **Apps with second-screen support:** the app opens on the bottom screen and its
+  linked companion app opens on the top screen, the reverse of the default.
+- **Apps without second-screen support:** the app opens only on the bottom screen.
+  The top screen is not given any app, though the host may still show the
+  shortcut's Android window there.
+
+Changes apply on the next launch, after closing running Android shortcuts.
+
 ### Link a companion app
 
 1. Enable second-screen support for the primary app.
 2. Open that app's menu, choose **Link companion app**, and select another installed Android app.
-3. Launch the primary app's Steam shortcut. The companion opens on the second screen, while input focus stays on the primary screen.
+3. Launch the primary app's Steam shortcut. The companion opens on the second screen (the top screen when the app launches on the bottom), while input focus stays on the app.
 
 The menu then shows **Unlink companion app**, with the linked app's icon on the right. Changes apply on the next launch. Disabling second-screen support leaves the saved link inactive until you enable it again.
 

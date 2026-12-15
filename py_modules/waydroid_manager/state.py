@@ -17,7 +17,7 @@ class StateStore:
     @staticmethod
     def defaults() -> dict:
         return {"accounts": {}, "removableApps": [], "artwork": {}, "secondScreen": StateStore.second_screen_defaults(),
-                "companions": {}}
+                "companions": {}, "bottomScreen": StateStore.second_screen_defaults()}
 
     @staticmethod
     def second_screen_defaults() -> dict:
@@ -33,6 +33,15 @@ class StateStore:
         if package is not None:
             return settings["apps"].get(package, False)
         return settings["container"]
+
+    @staticmethod
+    def bottom_screen_enabled(state: dict, package: str | None = None) -> bool:
+        """Whether the container or app opens on the bottom screen."""
+        settings = state.setdefault("bottomScreen", StateStore.second_screen_defaults())
+        if package is not None:
+            return settings["apps"].get(package, False)
+        # The full shortcut already spans both screens when second screen support is on.
+        return settings["container"] and not StateStore.second_screen_enabled(state)
 
     @staticmethod
     def shortcut_defaults() -> dict:
@@ -91,6 +100,7 @@ class StateStore:
             return state
         state["removableApps"] = self._strings(saved.get("removableApps"))
         state["secondScreen"] = self._second_screen_state(saved.get("secondScreen"))
+        state["bottomScreen"] = self._second_screen_state(saved.get("bottomScreen"))
         companions = saved.get("companions")
         if isinstance(companions, dict):
             state["companions"] = {package: companion for package, companion in companions.items()
