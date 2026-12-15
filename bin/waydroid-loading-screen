@@ -72,7 +72,9 @@ def main() -> int:
         padding = side * 0.08
         ratio = (side - 2 * padding) / max(icon.size)
         fitted = icon.resize((max(round(icon.width * ratio), 1), max(round(icon.height * ratio), 1)), Image.LANCZOS)
-        state["icon"] = (to_surface(fitted), fitted.size, side)
+        # Layout follows the icon's visible shape, not its transparent padding.
+        visible = fitted.getchannel("A").getbbox() or (0, 0, *fitted.size)
+        state["icon"] = (to_surface(fitted), fitted.size, side, visible)
         state["size"] = (width, height)
 
     def text(context, content, size, bold, width, lines=1):
@@ -100,7 +102,7 @@ def main() -> int:
             build(width, height, unit)
         context.set_source_surface(state["background"], 0, 0)
         context.paint()
-        icon_surface, fitted, side = state["icon"]
+        icon_surface, fitted, side, visible = state["icon"]
         gap = BANNER_GAP * unit
         font = BANNER_FONT * unit
         title = text(context, target.name, font, True, (BANNER_WIDTH - BANNER_ICON - BANNER_GAP - 136) * unit, lines=2)
@@ -109,13 +111,15 @@ def main() -> int:
         status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
         status_width, status_height = status.get_pixel_size()
         # The icon and name are centered on the screen, with the spinner and status centered in the space below.
-        row_height = max(side, title_height)
+        icon_height = visible[3] - visible[1]
+        row_height = max(icon_height, title_height)
         progress = max(spinner, status_height)
         top = (height - row_height) / 2
-        left = (width - (side + gap + title_width)) / 2
-        context.set_source_surface(icon_surface, left + (side - fitted[0]) / 2, top + (row_height - fitted[1]) / 2)
+        icon_width = visible[2] - visible[0]
+        left = (width - (icon_width + gap + title_width)) / 2
+        context.set_source_surface(icon_surface, left - visible[0], top + (row_height - icon_height) / 2 - visible[1])
         context.paint()
-        show(context, title, left + side + gap, top + (row_height - title_height) / 2, shadow=font * 0.06)
+        show(context, title, left + icon_width + gap, top + (row_height - title_height) / 2, shadow=font * 0.06)
         y = (top + row_height + height - progress) / 2
         elapsed = (GLib.get_monotonic_time() - state["start"]) / 1e6
         angle = elapsed * 2 * math.pi / SPINNER_SWEEP
