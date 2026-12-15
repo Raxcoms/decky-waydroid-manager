@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type Ref }
 import { t } from "./i18n";
 import { watchRuntime } from "./runtime";
 import { watchInputFocus } from "./inputFocus";
+import { watchBottomOnlyLaunch } from "./topScreen";
 import { watchShortcutArtwork } from "./artwork";
 import { operationError } from "./errors";
 import { currentSteamAccount, liveShortcutIds } from "./library";
@@ -619,6 +620,7 @@ function Content() {
 export default definePlugin(() => {
   const stopRuntime = watchRuntime();
   const stopInputFocus = watchInputFocus();
+  const stopTopScreen = watchBottomOnlyLaunch();
   const stopAutoShortcuts = watchAutoShortcuts();
   const stopArtwork = watchShortcutArtwork();
   return {
@@ -629,6 +631,7 @@ export default definePlugin(() => {
     onDismount: () => {
       stopRuntime();
       stopInputFocus();
+      stopTopScreen();
       stopAutoShortcuts();
       stopArtwork();
     },

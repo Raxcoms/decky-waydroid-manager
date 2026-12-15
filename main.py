@@ -183,6 +183,9 @@ class Plugin:
             check=False,
         )
 
+    async def bottom_only_active(self) -> bool:
+        return self._session.bottom_only
+
     async def set_input_paused(self, paused: bool) -> None:
         if type(paused) is not bool:
             raise RuntimeError("Invalid input state")

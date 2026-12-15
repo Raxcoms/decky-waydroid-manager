@@ -47,6 +47,7 @@ export const confirmPackageInstall = callable<[string, string, boolean], void>("
 
 export const getPackageProgress = callable<[string, string], { stage: string; confirmation?: string }>("get_package_progress");
 export const syncRuntime = callable<[number | null], void>("sync_runtime");
+export const bottomOnlyActive = callable<[], boolean>("bottom_only_active");
 export const setInputPaused = callable<[boolean], void>("set_input_paused");
 export const pendingArtwork = callable<[number], { key: string; appId: number }[]>("pending_shortcut_artwork");
 export const getArtwork = callable<[number, string, number], Artwork>("get_shortcut_artwork");
