@@ -16,6 +16,8 @@ import sys
 import tempfile
 import time
 
+DRAW_MARK_INTERVAL = 0.2
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 from waydroid_manager.wayland import SurfaceCommits
 from waydroid_manager.file_events import process_handle
@@ -258,9 +260,17 @@ def main() -> int:
             listener.listen(16)
             listener.setblocking(False)
             shown = Path(path).parent / "loading-shown"
-            # Tells the loading screen that Android drew its first frame.
+            drawn = {"at": 0.0}
+
+            def mark_drawn() -> None:
+                now = time.monotonic()
+                if now - drawn["at"] >= DRAW_MARK_INTERVAL:
+                    drawn["at"] = now
+                    shown.touch()
+
+            # Lets the loading screen see when Android draws frames.
             relay = Relay(listener, parent, coalesce=True, resolution=resolution,
-                          on_draw=(lambda: shown.touch()) if host else None)
+                          on_draw=mark_drawn if host else None)
             if host and not bottom_primary:
                 external = discover_external_display(os.getuid(), primary=Path(parent))
                 if external:

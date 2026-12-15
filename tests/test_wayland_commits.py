@@ -57,13 +57,13 @@ class SurfaceCommitTests(unittest.TestCase):
                 update = message(4, opcode, *args) + EMPTY
                 self.assertEqual(self.protocol.feed(update, [])[0], update)
 
-    def test_first_commit_with_a_buffer_reports_a_draw_once(self):
+    def test_commits_with_a_buffer_report_a_draw(self):
         draws = []
         protocol = SurfaceCommits(on_draw=lambda: draws.append(1))
         protocol.feed(BOOTSTRAP + EMPTY, [])
         self.assertEqual(draws, [])
         protocol.feed(BUFFER + BUFFER, [])
-        self.assertEqual(draws, [1])
+        self.assertEqual(draws, [1, 1])
 
     def test_unmapping_and_initial_empty_commits_are_preserved(self):
         self.protocol.feed(BUFFER, [])

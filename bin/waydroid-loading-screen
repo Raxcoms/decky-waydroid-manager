@@ -21,6 +21,7 @@ POLL_MILLISECONDS = 200
 DRAW_GRACE_SECONDS = 20
 
 
+
 def parse():
     parser = argparse.ArgumentParser()
     parser.add_argument("--package", default="")
@@ -161,13 +162,16 @@ def main() -> int:
             stage = args.status.read_text().strip()
         except OSError:
             stage = ""
-        if shown.exists():
-            Gtk.main_quit()
-            return False
-        if stage == "done":
-            # Keep covering the screen until Android draws, with a limit in case it never does.
-            state["done"] = state.get("done") or GLib.get_monotonic_time()
-            if GLib.get_monotonic_time() - state["done"] > DRAW_GRACE_SECONDS * 1e6:
+        if stage in ("opening", "done"):
+            # Keep covering the screen until Android draws a frame after the app launch started.
+            try:
+                state["opened"] = state.get("opened") or args.status.stat().st_mtime
+                drawn = shown.stat().st_mtime > state["opened"]
+            except OSError:
+                drawn = False
+            if stage == "done":
+                state["done"] = state.get("done") or GLib.get_monotonic_time()
+            if drawn or GLib.get_monotonic_time() - state.get("done", GLib.get_monotonic_time()) > DRAW_GRACE_SECONDS * 1e6:
                 Gtk.main_quit()
                 return False
         state["stage"] = stage or state["stage"]

@@ -105,8 +105,7 @@ class SurfaceCommits:
             elif opcode == 6:
                 self.commits += 1
                 if surface.has_buffer and self.on_draw:
-                    self.on_draw, draw = None, self.on_draw
-                    draw()
+                    self.on_draw()
                 # A parent commit can publish buffered updates from synchronized children.
                 if surface.has_buffer and not surface.dirty and not surface.synced_children:
                     self.dropped += 1
