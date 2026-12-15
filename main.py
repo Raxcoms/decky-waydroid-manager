@@ -45,6 +45,9 @@ from waydroid_manager.user_files import open_as_user, run_as_user
 
 
 WAYDROID_DIR = CONFIG_DIR
+SESSION_START_ATTEMPTS = 3
+SESSION_EARLY_FAILURE_SECONDS = 60
+SESSION_RETRY_DELAY_SECONDS = 5
 MAX_ICON_BYTES = 2 * 1024 * 1024
 WAYDROID_SHORTCUT_KEY = "waydroid"
 
@@ -845,13 +848,28 @@ class Plugin:
         try:
             progress("starting")
             self._run(["systemctl", "start", SERVICE])
-            # Session start keeps Android hidden until an app or the full UI is requested.
-            self._run([
-                *user_command, "systemd-run", "--user", "--collect", "--quiet",
-                f"--unit={unit}", "--property=KillMode=control-group", "--property=TimeoutStopSec=45s",
-                "env", f"WAYLAND_DISPLAY={wayland}", "waydroid", "session", "start",
-            ])
-            self._wait_for_android(progress, unit_status, verify=verify)
+            for attempt in range(SESSION_START_ATTEMPTS):
+                if attempt:
+                    unit = f"waydroid-manager-package-{uuid.uuid4().hex}"
+                    unit_status = [*user_command, "systemctl", "--user", "show", unit, "--property=ActiveState", "--value"]
+                started = time.monotonic()
+                # Session start keeps Android hidden until an app or the full UI is requested.
+                self._run([
+                    *user_command, "systemd-run", "--user", "--collect", "--quiet",
+                    f"--unit={unit}", "--property=KillMode=control-group", "--property=TimeoutStopSec=45s",
+                    "env", f"WAYLAND_DISPLAY={wayland}", "waydroid", "session", "start",
+                ])
+                try:
+                    self._wait_for_android(progress, unit_status, verify=verify)
+                    break
+                except RuntimeError as error:
+                    # A session that dies at once is usually the leftover of a shortcut closed while it was starting.
+                    self._log_session_failure(user_command, unit)
+                    early = time.monotonic() - started < SESSION_EARLY_FAILURE_SECONDS
+                    if str(error) != "WAYDROID_START_FAILED" or not early or attempt == SESSION_START_ATTEMPTS - 1:
+                        raise
+                    self._cleanup_package_session(user_command, unit, unit_status, True)
+                    time.sleep(SESSION_RETRY_DELAY_SECONDS)
             with keep_package_guest_running(self._run):
                 yield
             completed = True
@@ -863,6 +881,13 @@ class Plugin:
                 decky.logger.warning("Could not close the temporary Android session: %s", error)
                 if completed:
                     raise RuntimeError("WAYDROID_CLEANUP_FAILED") from error
+
+    def _log_session_failure(self, user_command: list[str], unit: str) -> None:
+        try:
+            output = self._run([*user_command, "journalctl", "--user", "-u", unit, "-n", "10", "--no-pager"], timeout=10)
+            decky.logger.warning("Android session %s failed to start: %s", unit, output)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            decky.logger.warning("Could not read why the Android session failed to start: %s", error)
 
     def _cleanup_package_session(self, user_command: list[str], unit: str,
                                  unit_status: list[str], service_was_active: bool) -> None:
