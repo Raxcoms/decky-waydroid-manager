@@ -11,7 +11,7 @@ switcher on the primary screen, using Android's native app-switch key.
 ## Enable or disable
 
 1. Open an Android app's menu, or **Waydroid actions** for the Waydroid shortcut.
-2. Select **Enable second screen support** for an app, or **Enable second screen for the Waydroid shortcut**.
+2. Set **Launch mode** to **Dual screen** for an app, or for the Waydroid shortcut in **Waydroid actions**.
 3. Confirm the dialog and wait for local resource preparation to finish.
 4. Close existing Waydroid launches before starting the enabled shortcut.
 
@@ -43,7 +43,7 @@ compositor or change Armada's display configuration.
 Independent shortcuts still share the first launch's Steam window identity.
 Separate Steam presentation and foreground layout switching are not implemented.
 For two apps that should run as one Steam launch, use
-[Link companion app](features.md#link-a-companion-app).
+[Choose a companion app](features.md#choose-a-companion-app).
 
 ## Compatibility
 

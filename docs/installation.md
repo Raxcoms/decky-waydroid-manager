@@ -36,7 +36,7 @@ Continue with the [user guide](features.md) to install Android apps or adjust ho
 
 ## Prepare a second screen
 
-On a supported host, open an app's menu and enable second-screen support. To configure only the Waydroid shortcut, use **Waydroid actions > Enable second screen for the Waydroid shortcut**.
+On a supported host, open an app's menu and set **Launch mode** to **Dual screen**. To configure only the Waydroid shortcut, use **Waydroid actions > Launch mode**.
 
 The first-enable progress dialog reads the installed Android framework and System UI, then builds and caches matching resource overlays locally. No native build environment or dependency download is needed on the device. Close running Android shortcuts and relaunch after confirming the restart notice.
 
