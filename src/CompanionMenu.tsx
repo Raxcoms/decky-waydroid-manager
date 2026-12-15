@@ -21,9 +21,9 @@ export function CompanionMenu({ app, apps, onSelect }: Props) {
     if (!await onSelect(packageName)) setCurrent(previous);
   };
   const selected = apps.find((candidate) => candidate.package === current);
-  const text = `${t("companionApp")}: ${selected?.name ?? t("defaultCompanion")}`;
+  const name = selected?.name ?? t("defaultCompanion");
   // Steam renders the label as it is, so it can carry the icon although it is typed as a string.
-  const label = (selected?.icon ? <IconLabel trailing icon={<AppIcon src={selected.icon} />}>{text}</IconLabel> : text) as unknown as string;
+  const label = (selected?.icon ? <IconLabel prefix={t("companionApp")} icon={<AppIcon src={selected.icon} />}>{name}</IconLabel> : `${t("companionApp")}: ${name}`) as unknown as string;
   return <MenuGroup label={label}>
     <SubmenuOption selected={current === null} onSelect={() => void select(null)}>{t("defaultCompanion")}</SubmenuOption>
     {apps.filter((candidate) => candidate.package !== app.package).map((candidate) => (

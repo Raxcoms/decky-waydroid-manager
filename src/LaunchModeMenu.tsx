@@ -28,7 +28,7 @@ export function LaunchModeMenu({ mode, available, onSelect, children }: Props) {
     if (!await onSelect(option)) setCurrent(previous);
   };
   // Steam renders the label as it is, so it can carry the icon although it is typed as a string.
-  const label = (<IconLabel trailing icon={<ScreenIcon mode={current} />}>{`${t("launchMode")}: ${t(labels[current])}`}</IconLabel>) as unknown as string;
+  const label = (<IconLabel prefix={t("launchMode")} icon={<ScreenIcon mode={current} />}>{t(labels[current])}</IconLabel>) as unknown as string;
   return <>
     <MenuGroup label={label}>
       {MODES.map((option) => (

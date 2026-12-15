@@ -17,10 +17,11 @@ export function AppIcon({ src }: { src: string }) {
   return <img src={src} alt="" width={24} height={24} style={{ objectFit: "contain" }} />;
 }
 
-export function IconLabel({ icon, trailing, children }: { icon: ReactNode; trailing?: boolean; children: ReactNode }) {
-  return <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-    {!trailing && icon}
+// Shows the icon before the value, after an optional prefix such as the setting name.
+export function IconLabel({ icon, prefix, children }: { icon: ReactNode; prefix?: string; children: ReactNode }) {
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
+    {prefix && <span>{prefix}:</span>}
+    {icon}
     <span>{children}</span>
-    {trailing && icon}
   </span>;
 }
