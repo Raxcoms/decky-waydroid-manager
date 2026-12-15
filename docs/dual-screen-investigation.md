@@ -8,27 +8,28 @@ can draw their own content there.
 The secondary navbar provides Back, Home and Recents. Recents opens the task
 switcher on the primary screen, using Android's native app-switch key.
 
-## Enable or disable
+## Choose a launch mode
 
 1. Open an Android app's menu, or the **Waydroid** row for the Waydroid shortcut.
-2. Set **Launch mode** to **Dual screen** for an app, or for the Waydroid shortcut in the **Waydroid** row.
-3. Confirm the dialog and wait for local resource preparation to finish.
-4. Close existing Waydroid launches before starting the enabled shortcut.
+2. Set **Launch mode** to **Dual screen** (or **Bottom screen** to use only the bottom screen).
+3. The first time, wait for local resource preparation to finish.
+4. Close existing Waydroid launches before starting the shortcut.
 
-The menu then offers **Disable second screen support**. Each app has its own
-choice; the container setting applies only to the full Waydroid shortcut.
-Removing an app removes its saved choice.
+Each app has its own choice; the setting in the **Waydroid** menu applies only
+to the full Waydroid shortcut. Removing an app removes its saved choice. Go back
+to **Top screen** to stop using the second screen.
 
-The enable action is hidden when the host does not advertise a secondary Wayland
-output. An already-enabled shortcut still offers its disable action if that output
-is unavailable. These are shortcut preferences, not a switch for every Android app.
+The bottom and dual modes are hidden when the host does not advertise a secondary
+Wayland output. A shortcut already using one of them keeps its option if that
+output is unavailable. These are shortcut preferences, not a switch for every
+Android app.
 
 Only launches through Waydroid Manager use these settings. Starting ordinary
 Waydroid outside the plugin continues to use its installed image and settings.
 
 ## Sharing and returning the screen
 
-Enabled and ordinary Steam shortcuts can share one plugin-owned Android session
+Shortcuts in a second screen mode and ordinary Steam shortcuts can share one plugin-owned Android session
 when its display resources are available. Joining an existing session does
 not restart Android. The external display remains connected while at least one
 enabled shortcut is open. Closing the final enabled shortcut withdraws it and
@@ -97,7 +98,7 @@ Thor testing on November 14, 2026 verified:
 - visible native Back, Home and Recents controls on the secondary output;
 - screen withdrawal returning to the existing KDE mobile session, followed by
   reconnection without restarting Android;
-- the container menu's enable confirmation and subsequent disable action;
+- the container setting turning dual screen launches on and off;
 - normal Steam shortcut exit removing the temporary runtime mounts;
 - an ordinary Waydroid boot afterward using one display and the original
   composer hash.

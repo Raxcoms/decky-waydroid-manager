@@ -25,6 +25,9 @@ flowchart LR
 | Codec manifest | Hide the OMX codec HAL that the image declares but does not ship, so Android storage and Google sign-in start | [Codec manifest](../py_modules/waydroid_manager/codec_manifest.py) |
 | Upgrade recovery | Restore transactions left by older plugin versions | [Overlay recovery](../py_modules/waydroid_manager/legacy_overlay.py), [session recovery](../py_modules/waydroid_manager/legacy_session.py) |
 | Image preparation | Validate effective image interfaces and build matching resource overlays | [Payload validation](../py_modules/waydroid_manager/display_payload.py), [resource preparation](../py_modules/waydroid_manager/display_resources.py) |
+| Controller input | Pause delivery to Android while a Steam panel has focus, and hide the platform's shared controller from Android | [Focus watcher](../src/inputFocus.ts), [input sync](../bin/waydroid-input-sync) |
+| Loading screen | Show the launched app on the bottom screen until Android draws | [Loading screen](../bin/waydroid-loading-screen), [loading state](../py_modules/waydroid_manager/loading.py) |
+| Android sessions | Start the temporary install session and wait for a stopping session to finish | [Session helpers](../py_modules/waydroid_manager/android_session.py) |
 | Frame limits | Select display cadence and own temporary app policies | [Display modes](../py_modules/waydroid_manager/display_frame_limit.py), [app policies](../py_modules/waydroid_manager/frame_limit.py) |
 | Host storage | Discover drives, own private mounts and expose protected document roots | [Storage lifecycle](../py_modules/waydroid_manager/shared_storage.py), [Android provider](../android/storage/src/waydroid/manager/storage) |
 
@@ -43,6 +46,8 @@ flowchart LR
    sessions add image-specific resources and socket bindings. A separate guard can clean them up after the
    backend exits. Controller, GPU metrics, and frame-limit adapters attach only
    to the session using the registered socket.
+   Bottom screen launches make the bottom display Android's only screen and show
+   the loading screen there until Android draws its first frame.
 5. The backend launches the requested activity on Android's default display.
    Native display sessions compose complete Android outputs on single-screen and
    dual-screen hosts, avoiding a dependency
