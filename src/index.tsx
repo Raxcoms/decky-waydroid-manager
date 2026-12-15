@@ -20,7 +20,7 @@ import { t } from "./i18n";
 import { watchRuntime } from "./runtime";
 import { watchInputFocus } from "./inputFocus";
 import { watchBottomOnlyLaunch } from "./topScreen";
-import { watchShortcutArtwork } from "./artwork";
+import { fallbackIcon, watchShortcutArtwork } from "./artwork";
 import { operationError } from "./errors";
 import { currentSteamAccount, liveShortcutIds } from "./library";
 import { PackageOperationModal } from "./PackageOperationModal";
@@ -29,9 +29,9 @@ import { CompanionMenu } from "./CompanionMenu";
 import { LaunchModeMenu } from "./LaunchModeMenu";
 import { AppListState } from "./panelState";
 
-function AndroidRobotIcon({ size = "1em" }: { size?: number | string }) {
+function AndroidRobotIcon() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-label={t("androidRobot")}>
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-label={t("androidRobot")}>
       <path d="M6 14a6 6 0 0 1 12 0Z" />
       <path d="m8.5 8-1.4-2M15.5 8l1.4-2" />
       <circle cx="9.5" cy="11" r=".8" fill="currentColor" stroke="none" />
@@ -279,7 +279,7 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
 
   const icon = app.icon
     ? <img src={app.icon} alt="" width={24} height={24} />
-    : <AndroidRobotIcon size={24} />;
+    : <img src={fallbackIcon} alt={t("androidRobot")} width={24} height={24} />;
   return (
     <PanelSectionRow>
       <Field ref={rowRef} label={app.name} description={app.package} icon={icon} padding="standard"
@@ -535,7 +535,7 @@ function Content() {
             />
           </PanelSectionRow>
           <PanelSectionRow>
-            <Field label={t("waydroid")} description={t("waydroidDescription")} icon={<AndroidRobotIcon size={24} />} padding="standard"
+            <Field label={t("waydroid")} description={t("waydroidDescription")} icon={<img src={fallbackIcon} alt={t("androidRobot")} width={24} height={24} />} padding="standard"
               bottomSeparator="standard" focusable highlightOnFocus onActivate={openWaydroidMenu} />
           </PanelSectionRow>
           {shownApps.map((app, index) => (
