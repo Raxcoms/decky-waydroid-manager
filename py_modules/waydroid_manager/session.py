@@ -229,6 +229,14 @@ class LaunchSession:
                 self.presented_users.add(launch.process)
             if launch.request.package:
                 self.presented_packages[launch.process] = launch.request.package
+            await complete_thread(self._repaint)
+
+    def _repaint(self) -> None:
+        # Android only commits frames when its content changes, so a still screen stays blank on the host.
+        try:
+            self.services.run(["waydroid", "shell", "--", "service", "call", "SurfaceFlinger", "1006"])
+        except Exception as error:
+            self.services.logger.info("Android did not repaint after the launch: %s", error)
 
     async def release(self, launch: Launch) -> None:
         async with self.lock:
