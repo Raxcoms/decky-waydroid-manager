@@ -20,13 +20,13 @@ The plugin ZIP includes the native libraries and private resource-preparation to
 
 1. Select **Install Waydroid**. Waydroid chooses the image for your device and includes Google Play services.
 2. Wait for the progress dialog to finish. The first setup downloads the image, boots Android, and waits for the current Android user to unlock and the app list to become available. Fresh Android data starts with Steam's language, English as a fallback, and media volume at 100%. Use your device's volume slider to control playback.
-3. Select **Add Waydroid to Steam**, then open it from your Steam library or choose **Launch Waydroid** in Decky.
+3. Select **Add to Steam** in the **Waydroid** menu, then open it from your Steam library or choose **Launch Waydroid** in Decky.
 
 If first setup was interrupted, choose **Finish Waydroid setup** to complete it.
 
 ## Use an existing Waydroid image
 
-If Waydroid is already installed, skip the image download and select **Add Waydroid to Steam**. Your current Android apps, language, and settings are kept.
+If Waydroid is already installed, skip the image download and select **Add to Steam** in the **Waydroid** menu. Your current Android apps, language, and settings are kept.
 
 Close any Waydroid window in Desktop Mode before launching from Steam. The plugin uses Steam's `XDG_DATA_HOME` when that variable is set so app discovery and background setup use the same Android data as the shortcut.
 
