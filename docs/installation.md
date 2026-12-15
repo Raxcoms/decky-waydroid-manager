@@ -20,13 +20,13 @@ The plugin ZIP includes the native libraries and private resource-preparation to
 
 1. Select **Install Waydroid**. Waydroid chooses the image for your device and includes Google Play services.
 2. Wait for the progress dialog to finish. The first setup downloads the image, boots Android, and waits for the current Android user to unlock and the app list to become available. Fresh Android data starts with Steam's language, English as a fallback, and media volume at 100%. Use your device's volume slider to control playback.
-3. Select **Add Waydroid to Steam**, then open it from your Steam library or choose **Launch Waydroid** in Decky.
+3. Select **Add to Steam** in the **Waydroid** menu, then open it from your Steam library or choose **Launch Waydroid** in Decky.
 
 If first setup was interrupted, choose **Finish Waydroid setup** to complete it.
 
 ## Use an existing Waydroid image
 
-If Waydroid is already installed, skip the image download and select **Add Waydroid to Steam**. Your current Android apps, language, and settings are kept.
+If Waydroid is already installed, skip the image download and select **Add to Steam** in the **Waydroid** menu. Your current Android apps, language, and settings are kept.
 
 Close any Waydroid window in Desktop Mode before launching from Steam. The plugin uses Steam's `XDG_DATA_HOME` when that variable is set so app discovery and background setup use the same Android data as the shortcut.
 
@@ -36,7 +36,7 @@ Continue with the [user guide](features.md) to install Android apps or adjust ho
 
 ## Prepare a second screen
 
-On a supported host, open an app's menu and enable second-screen support. To configure only the Waydroid shortcut, use **Waydroid actions > Enable second screen for the Waydroid shortcut**.
+On a supported host, open an app's menu and set **Launch mode** to **Dual screen**. To configure only the Waydroid shortcut, use **Waydroid > Launch mode**.
 
 The first-enable progress dialog reads the installed Android framework and System UI, then builds and caches matching resource overlays locally. No native build environment or dependency download is needed on the device. Close running Android shortcuts and relaunch after confirming the restart notice.
 
@@ -46,4 +46,4 @@ Image or resource updates can require preparation again. An unsupported native i
 
 Close running Android shortcuts before replacing the plugin ZIP. Existing apps, data and preferences are retained. Resource caches are checked against the current image and recipe before reuse.
 
-To remove Android and its data, use **Waydroid actions > Uninstall Waydroid**. Removing only the Decky plugin does not uninstall Android. A separate runtime guard restores temporary mounts if the backend disappears, so second-screen preferences do not permanently change ordinary Waydroid launches.
+To remove Android and its data, use **Uninstall Waydroid** below the **Waydroid** row. Removing only the Decky plugin does not uninstall Android. A separate runtime guard restores temporary mounts if the backend disappears, so second-screen preferences do not permanently change ordinary Waydroid launches.

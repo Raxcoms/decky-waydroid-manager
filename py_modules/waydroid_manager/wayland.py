@@ -13,7 +13,8 @@ class Surface:
 
 
 class SurfaceCommits:
-    def __init__(self, resolution: tuple[int, int] | None = None):
+    def __init__(self, resolution: tuple[int, int] | None = None, on_draw=None):
+        self.on_draw = on_draw
         self.pending = bytearray()
         self.events = bytearray()
         self.fds: list[int] = []
@@ -103,6 +104,8 @@ class SurfaceCommits:
                 self.objects.pop(object_id, None)
             elif opcode == 6:
                 self.commits += 1
+                if surface.has_buffer and self.on_draw:
+                    self.on_draw()
                 # A parent commit can publish buffered updates from synchronized children.
                 if surface.has_buffer and not surface.dirty and not surface.synced_children:
                     self.dropped += 1

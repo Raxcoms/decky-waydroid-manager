@@ -19,6 +19,16 @@ class CompanionSessionTests(unittest.IsolatedAsyncioTestCase):
         companion.return_value = "changed.app"
         self.assertEqual(session.companions, {(1, "start"): "other.app"})
 
+    async def test_bottom_only_launches_must_match_the_running_session(self):
+        services = SessionServices(Mock(), None, None, None, lambda package: False, bottom=lambda package: package == "bottom.app")
+        session = LaunchSession(Path("config"), Path("plugin"), services)
+        session.capable = True
+        with self.assertRaisesRegex(RuntimeError, "bottom screen"):
+            await session.start(Launch((2, "start"), Path("socket"), LaunchRequest("app", "bottom.app")), False)
+        session.bottom_only = True
+        await session.start(Launch((2, "start"), Path("socket"), LaunchRequest("app", "bottom.app")), False)
+        self.assertEqual(session.requests[(2, "start")], False)
+
     async def test_departure_keeps_packages_used_by_other_launches(self):
         run = Mock()
         session = LaunchSession(Path("config"), Path("plugin"), SessionServices(run, None, None, None, None))

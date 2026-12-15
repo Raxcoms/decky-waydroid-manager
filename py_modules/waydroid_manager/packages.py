@@ -20,6 +20,11 @@ def check_result(output: str) -> None:
         raise RuntimeError(output or "PACKAGE_OPERATION_FAILED")
 
 
+def is_abi_failure(message: object) -> bool:
+    """True when Android rejected the package because the device cannot run its native libraries."""
+    return re.search(r"NO_MATCHING_ABIS|res=-113", str(message)) is not None
+
+
 def install_apks(run, packages: dict[str, BinaryIO], commit=None) -> None:
     command = ["waydroid", "shell", "--", "pm"]
     sizes = {name: os.fstat(source.fileno()).st_size for name, source in packages.items()}

@@ -35,6 +35,7 @@ class SessionServices:
     enabled: Callable
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger(__name__))
     companion: Callable = lambda package: None
+    bottom: Callable = lambda package: False
 
 
 class LaunchSession:
@@ -47,6 +48,7 @@ class LaunchSession:
         self.lock = asyncio.Lock()
         self.capable: bool | None = None
         self.native_display = False
+        self.bottom_only = False
         self.requests: dict[tuple[int, str], bool] = {}
         self.companions: dict[tuple[int, str], str] = {}
         self.external_display: str | None = None
@@ -67,12 +69,16 @@ class LaunchSession:
             if launch.request is None:
                 raise RuntimeError("The Waydroid launch request is missing")
             enabled = self.services.enabled(launch.request.package)
+            # Without second screen support the bottom output becomes Android's only display.
+            bottom_only = bool(self.services.bottom(launch.request.package))
             companion = self.services.companion(launch.request.package) if enabled and launch.request.package else None
             if companion:
                 self.companions[launch.process] = companion
             if not owner:
                 if self.capable is None or (enabled and not self.capable):
                     raise RuntimeError("Close the running Waydroid shortcuts before enabling the second screen")
+                if bottom_only != self.bottom_only:
+                    raise RuntimeError("Close the running Waydroid shortcuts before changing the bottom screen setting")
                 self.requests[launch.process] = enabled
                 return
             await self.services.ensure_service()
@@ -87,8 +93,10 @@ class LaunchSession:
                 try:
                     _, uid, _ = self.services.user()
                     external = discover_external_display(uid, primary=steam_wayland_socket(uid))
-                    if external is None and enabled:
+                    if external is None and (enabled or bottom_only):
                         raise RuntimeError("The host has no available external Wayland display")
+                    if bottom_only:
+                        external = None
                     identity = await complete_thread(inspect_vendor, self.config, self.services.run,
                                                      display_resources=external is not None)
                     native = select_native(self.plugin / "bin/display-native", identity.sdk,
@@ -114,7 +122,7 @@ class LaunchSession:
                     resources[f"vendor/{HWC_PATH}"] = native.root / "hwcomposer.waydroid.so"
                     resources["vendor/lib64/libhwc2on1adapter.so"] = native.root / "libhwc2on1adapter.so"
                 except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-                    if enabled:
+                    if enabled or bottom_only:
                         raise
                     self.services.logger.info("Native display extensions unavailable for this session: %s", error)
                     external_relay = None
@@ -134,6 +142,7 @@ class LaunchSession:
             capable = external_relay is not None
             self.capable = capable
             self.native_display = native_display
+            self.bottom_only = bottom_only
             self.requests[launch.process] = enabled
 
     async def depart(self, launch: Launch) -> None:
@@ -214,6 +223,14 @@ class LaunchSession:
                 self.presented_users.add(launch.process)
             if launch.request.package:
                 self.presented_packages[launch.process] = launch.request.package
+            await complete_thread(self._repaint)
+
+    def _repaint(self) -> None:
+        # Android only commits frames when its content changes, so a still screen stays blank on the host.
+        try:
+            self.services.run(["waydroid", "shell", "--", "service", "call", "SurfaceFlinger", "1006"])
+        except Exception as error:
+            self.services.logger.info("Android did not repaint after the launch: %s", error)
 
     async def release(self, launch: Launch) -> None:
         async with self.lock:
@@ -222,6 +239,7 @@ class LaunchSession:
             finally:
                 self.capable = None
                 self.native_display = False
+                self.bottom_only = False
                 self.requests.clear()
                 self.companions.clear()
                 self.external_display = None

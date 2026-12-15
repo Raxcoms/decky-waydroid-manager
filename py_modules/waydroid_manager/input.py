@@ -160,19 +160,22 @@ class InputNodes:
         backup.unlink(missing_ok=True)
         self.masked.pop(name)
 
-    def sync(self, controllers: dict[str, ControllerDevice], shared: dict[str, ControllerDevice] | None = None) -> None:
+    def sync(self, controllers: dict[str, ControllerDevice], shared: dict[str, ControllerDevice] | None = None,
+             paused: bool = False) -> None:
         shared = shared or {}
         exposed = {name: source for name, source in shared.items()
                    if self.masked.get(name) == source or self._matches(self.inputs / name, source)}
         # With an ambiguous mapping, keep the platform's existing controller path.
         if exposed and (len(exposed) != 1 or len(controllers) != 1):
             controllers = {}
+        # While paused, Android keeps the shared controller hidden and gets no delegated copy.
+        delegated = {} if paused else controllers
         for name, node in list(self.published.items()):
             # A new input device can reuse the previous evdev number.
-            if (controllers.get(name) != node.source or not self._matches(self._alias(name), node.source, node.inode)
+            if (delegated.get(name) != node.source or not self._matches(self._alias(name), node.source, node.inode)
                     or self._matches(self.inputs / name, node.source)):
                 self.remove(name)
-        for name, device in controllers.items():
+        for name, device in delegated.items():
             if name in self.published or self._matches(self.inputs / name, device):
                 continue
             target = self._alias(name)

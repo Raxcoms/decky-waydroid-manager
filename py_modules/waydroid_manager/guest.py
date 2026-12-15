@@ -171,7 +171,9 @@ class LaunchPolicy:
             intent = self._app_intent(package)
         companion_intent = None
         if companion:
-            if not package or companion == package or not secondary_display or secondary_display == DEFAULT_DISPLAY:
+            if not secondary_display or secondary_display == DEFAULT_DISPLAY:
+                raise RuntimeError("The launch requires a secondary display")
+            if not package or companion == package:
                 raise RuntimeError("The companion app requires a secondary display")
             companion_intent = self._app_intent(companion)
         # Dual-display sessions present Android outputs, without depending on task-layer metadata.

@@ -4,7 +4,7 @@ import { t } from "./i18n";
 import { OperationDialog } from "./OperationDialog";
 
 type Props = {
-  operation: "install" | "setup" | "remove" | "enableDisplay" | "disableDisplay";
+  operation: "install" | "setup" | "remove";
   title?: string;
   perform: (showLibraryProgress: () => void) => Promise<void>;
   onError: (error: unknown) => string;
@@ -23,8 +23,6 @@ const dialogLabels = {
   install: { title: "installGapps", description: "installGappsDescription", action: "install", busy: "installing" },
   setup: { title: "finishImageSetup", description: "installGappsDescription", action: "finishImageSetup", busy: "installing" },
   remove: { title: "removeWaydroid", description: "removeWaydroidDescription", action: "removeWaydroid", busy: "imageRemoving" },
-  enableDisplay: { title: "enableSecondScreen", description: "secondScreenReboot", action: "enableSecondScreen", busy: "displayPreparing" },
-  disableDisplay: { title: "disableSecondScreen", description: "secondScreenReboot", action: "disableSecondScreen", busy: "displayPreparing" },
 } as const;
 
 export function ImageOperationModal({ operation, title, perform, onError, closeModal }: Props) {

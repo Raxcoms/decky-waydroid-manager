@@ -16,6 +16,8 @@ import sys
 import tempfile
 import time
 
+DRAW_MARK_INTERVAL = 0.2
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 from waydroid_manager.wayland import SurfaceCommits
 from waydroid_manager.file_events import process_handle
@@ -24,6 +26,7 @@ from waydroid_manager.metrics import MetricsSocket
 from waydroid_manager.resolution import launch_resolution
 from waydroid_manager.control import control_path, service_connection
 from waydroid_manager.second_screen import discover_external_display
+from waydroid_manager.state import StateStore
 
 
 MAX_PENDING = 1024 * 1024
@@ -53,7 +56,9 @@ def close_fds(fds: list[int]) -> None:
 
 
 class Relay:
-    def __init__(self, listener: socket.socket, parent: str, coalesce: bool = False, resolution: tuple[int, int] | None = None):
+    def __init__(self, listener: socket.socket, parent: str, coalesce: bool = False, resolution: tuple[int, int] | None = None,
+                 on_draw=None):
+        self.on_draw = on_draw
         self.listener = listener
         self.parent = parent
         self.selector = selectors.DefaultSelector()
@@ -116,7 +121,7 @@ class Relay:
         host.setblocking(False)
         downstream, upstream = Endpoint(client), Endpoint(host)
         if listener.coalesce:
-            downstream.protocol = SurfaceCommits(listener.resolution)
+            downstream.protocol = SurfaceCommits(listener.resolution, self.on_draw)
             upstream.protocol = downstream.protocol
             upstream.upstream = True
         downstream.peer, upstream.peer = upstream, downstream
@@ -219,6 +224,16 @@ def main() -> int:
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     parent = parent_arg if os.path.isabs(parent_arg) else str(runtime / parent_arg)
     resolution = launch_resolution(os.environ.get("DISPLAY", ""))
+    bottom_primary = False
+    if host:
+        # Bottom screen launches without second screen support use that output as Android's only display.
+        package = os.environ.get("WAYDROID_MANAGER_PACKAGE") or None
+        bottom_primary = StateStore.bottom_only(StateStore(Path.home()).load(), package)
+        if bottom_primary:
+            bottom = discover_external_display(os.getuid(), primary=Path(parent))
+            if bottom is None:
+                raise SystemExit("The host has no available bottom screen output")
+            parent, resolution = str(bottom.socket), None
     if resolution:
         print(f"Steam game resolution: {resolution[0]}x{resolution[1]}", file=sys.stderr, flush=True)
     else:
@@ -244,8 +259,19 @@ def main() -> int:
             os.chmod(path, 0o600)
             listener.listen(16)
             listener.setblocking(False)
-            relay = Relay(listener, parent, coalesce=True, resolution=resolution)
-            if host:
+            shown = Path(path).parent / "loading-shown"
+            drawn = {"at": 0.0}
+
+            def mark_drawn() -> None:
+                now = time.monotonic()
+                if now - drawn["at"] >= DRAW_MARK_INTERVAL:
+                    drawn["at"] = now
+                    shown.touch()
+
+            # Lets the loading screen see when Android draws frames.
+            relay = Relay(listener, parent, coalesce=True, resolution=resolution,
+                          on_draw=mark_drawn if host else None)
+            if host and not bottom_primary:
                 external = discover_external_display(os.getuid(), primary=Path(parent))
                 if external:
                     external_path = Path(path).parent / "external"

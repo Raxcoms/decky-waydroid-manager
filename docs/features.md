@@ -66,23 +66,39 @@ Generated covers, banners and heroes use twice Steam's standard image dimensions
 
 When Android is running, the plugin requests a 512-pixel version of the icon from the app's actual launcher activity, including aliases and adaptive icons. It caches that icon for offline artwork generation. Existing exported icons remain the fallback. Only untouched plugin-generated artwork is refreshed; custom artwork is preserved.
 
-## Use a second screen
+## Choose a launch mode
 
-For an app, choose **Enable second screen support** from its menu. For the
-Waydroid shortcut, open **Waydroid actions** and choose **Enable second screen
-for the Waydroid shortcut**.
-The enable action appears when the host advertises a secondary Wayland output.
-An enabled shortcut keeps its disable action if that output becomes unavailable.
-Each app has its own setting, disabled by default. The setting in **Waydroid
-actions** applies only to the Waydroid shortcut.
-On first enable, a progress dialog checks the installed Android interfaces and
-builds the resource overlays from that image's framework and System UI. This uses
-private tools shipped with the plugin and requires no downloads or host OS changes.
-Later enables reuse a validated cache. An image or resource update rebuilds it.
+Each app, and the Waydroid shortcut, has a **Launch mode** option in its menu
+that shows the current mode. Open it and pick one of three modes:
 
-Confirm the restart notice, then close existing launches before starting the
-enabled shortcut. Android starts a secondary launcher on the host's other screen.
-Use the same menu to disable it later.
+- **Top screen:** the default. Android runs on the screen showing Steam.
+- **Bottom screen:** the bottom screen is the only screen Android sees. The app
+  or Waydroid shortcut opens there and the top screen returns to the Steam home
+  page.
+- **Dual screen:** Android uses both screens, with the app on the top screen and
+  a companion on the bottom screen.
+
+Selecting a mode only applies it and returns you to the menu. The bottom and dual
+modes appear when the host advertises a secondary Wayland output. A shortcut
+already using one of them keeps its option if that output becomes unavailable.
+The setting in the **Waydroid** menu applies only to the Waydroid shortcut.
+
+Changes apply on the next launch, after closing running Android shortcuts. Running
+shortcuts must all use the same bottom-screen setting.
+
+While Android starts on the bottom screen, a loading screen shows the app being
+launched. In dual mode with a companion, the companion's name appears smaller
+below the app's name.
+
+### Dual screen details
+
+The first time you pick a bottom or dual mode, the plugin checks the installed
+Android interfaces and builds the resource overlays from that image's framework
+and System UI. This uses private tools shipped with the plugin and requires no
+downloads or host OS changes. Later selections reuse a validated cache. An image
+or resource update rebuilds it.
+
+Android starts a secondary launcher on the host's other screen.
 
 Apps start on the screen running Steam. Android treats the leased screen as an
 external display; apps with external-display support can use it for extra content.
@@ -97,15 +113,21 @@ configuration. A compatible Waydroid image and host secondary output are require
 see [second screen support](dual-screen-investigation.md) for compatibility and
 cleanup details.
 
-### Link a companion app
+### Choose a companion app
 
-1. Enable second-screen support for the primary app.
-2. Open that app's menu, choose **Link companion app**, and select another installed Android app.
-3. Launch the primary app's Steam shortcut. The companion opens on the second screen, while input focus stays on the primary screen.
+1. Set the app's launch mode to **Dual screen**.
+2. Open the app's menu and choose **Companion app**. It shows the current companion.
+3. Pick another installed Android app from the list. The choice applies right away.
+4. Launch the app's Steam shortcut. The companion opens on the bottom screen while
+   input focus stays on the app.
 
-The menu then shows **Unlink companion app**, with the linked app's icon on the right. Changes apply on the next launch. Disabling second-screen support leaves the saved link inactive until you enable it again.
+**Default** means no companion: Android decides what the second screen shows.
+Apps that use both screens on their own, such as dual-screen games, draw their own
+content there. Otherwise it is a blank Waydroid screen.
 
-Both apps use the same Steam shortcut and frame-limit settings. Closing the shortcut also closes its companion, unless another active plugin shortcut still uses that app. Companion links are available only for individual apps.
+Changes apply on the next launch. Leaving dual mode clears the companion.
+
+Both apps use the same Steam shortcut and frame-limit settings. Closing the shortcut also closes its companion, unless another active plugin shortcut still uses that app. Companions are available only for individual apps.
 
 Independent Steam shortcuts currently share one Android desktop and the first launch's native window identity. Separate per-shortcut presentation ownership and layout switching are not supported yet. Use a companion link when both apps should belong to one Steam launch.
 
@@ -138,11 +160,11 @@ not change your host files' ownership or permissions.
 
 ## Manage Waydroid
 
-Use **Start**, **Restart**, or **Stop** under **Waydroid Service** to manage the container service. To delete Waydroid, its Android apps and data, and the associated Steam shortcuts, select **Waydroid actions > Uninstall Waydroid**.
+Use **Start**, **Restart**, or **Stop** under **Waydroid Service** to manage the container service. To delete Waydroid, its Android apps and data, and the associated Steam shortcuts, select **Uninstall Waydroid** below the **Waydroid** row.
 
 ## Troubleshooting
 
 - First-launch permission and legacy permission-review screens stay within the app shortcut. Android's system handler is resolved from the installed image; permissions are never approved automatically. If a shortcut still closes, check the plugin journal for the Android activity-start result.
 - If an installation asks for verification, approve or cancel that individual install in Decky. Approval does not disable Play Protect globally.
 - If a second screen is unavailable, check that the host exposes its secondary output and that the image passed preparation. An enabled app keeps its disable action when the output disappears.
-- After changing a second-screen or companion setting, close existing Android shortcuts and launch again. An image update can invalidate preparation caches.
+- After changing a launch mode or companion, close existing Android shortcuts and launch again. An image update can invalidate preparation caches.

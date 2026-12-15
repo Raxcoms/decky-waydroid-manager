@@ -22,7 +22,7 @@ from waydroid_manager.icon_cache import IconCache, source_digest
 from waydroid_manager.proc import clean_env, process_identity, steam_session, steam_wayland_socket
 from waydroid_manager.artwork import ARTWORK_TYPES, ARTWORK_VERSION, artwork_attached, artwork_filename, artwork_updates, prune_artwork
 from waydroid_manager.metrics import GpuMetrics
-from waydroid_manager.packages import apk_members, stage_apks, install_apks, check_result
+from waydroid_manager.packages import apk_members, stage_apks, install_apks, check_result, is_abi_failure
 from waydroid_manager.verification import InstallCancelled, InstallVerification, commit_install
 from waydroid_manager.steam import known_accounts, read_shortcuts, shortcuts_path, shortcut_key, shortcut_owners
 from waydroid_manager.host import default_launch_options, updated_launch_options
@@ -34,6 +34,7 @@ from waydroid_manager.legacy_overlay import LegacyOverlayRecovery
 from waydroid_manager.legacy_session import LegacySessionRecovery
 from waydroid_manager.session import LaunchSession, SessionServices
 from waydroid_manager.state import StateStore
+from waydroid_manager.android_session import SessionDied, start_session_unit, unit_state_command, wait_until_idle
 from waydroid_manager.async_work import complete_thread
 from waydroid_manager.display_payload import inspect_vendor
 from waydroid_manager.display_resources import prepare_payload
@@ -45,6 +46,8 @@ from waydroid_manager.user_files import open_as_user, run_as_user
 
 
 WAYDROID_DIR = CONFIG_DIR
+SESSION_START_ATTEMPTS = 3
+SESSION_RETRY_DELAY_SECONDS = 5
 MAX_ICON_BYTES = 2 * 1024 * 1024
 WAYDROID_SHORTCUT_KEY = "waydroid"
 
@@ -64,7 +67,8 @@ class Plugin:
         self._session = LaunchSession(
             WAYDROID_DIR, Path(decky.DECKY_PLUGIN_DIR),
             SessionServices(self._run, self._run_user_session, self._ensure_service,
-                            self._user, self._second_screen_enabled, companion=self._companion_app),
+                            self._user, self._second_screen_enabled, companion=self._companion_app,
+                            bottom=self._bottom_screen_enabled),
         )
 
     def _run_user_session(self, command: list[str], timeout: int = 30) -> str:
@@ -74,6 +78,10 @@ class Plugin:
     def _second_screen_enabled(self, package: str | None) -> bool:
         _, _, home = self._user()
         return StateStore.second_screen_enabled(self._load_state(home), package)
+
+    def _bottom_screen_enabled(self, package: str | None) -> bool:
+        _, _, home = self._user()
+        return StateStore.bottom_screen_enabled(self._load_state(home), package)
 
     def _second_screen_available(self) -> bool:
         _, uid, _ = self._user()
@@ -158,6 +166,7 @@ class Plugin:
             "systemd-run", "--quiet", "--no-block", "--collect",
             "--unit=waydroid-manager-input-sync",
             str(self._input_sync()), str(launch.process[0]), launch.process[1], str(launch.display),
+            *(["--paused"] if self._input_paused else []),
         ])
 
     async def _prepare_launch(self, launch: Launch) -> None:
@@ -166,6 +175,25 @@ class Plugin:
             await asyncio.to_thread(self._start_input_sync, self._control.host or launch)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             decky.logger.warning("Waydroid controller bridge unavailable: %s", error)
+
+    def _signal_input_sync(self) -> None:
+        subprocess.run(
+            ["systemctl", "kill", "--kill-whom=main", f"--signal={'SIGUSR1' if self._input_paused else 'SIGUSR2'}",
+             self.INPUT_SYNC_UNIT],
+            env=clean_env(), timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+    async def bottom_only_active(self) -> bool:
+        return self._session.bottom_only
+
+    async def set_input_paused(self, paused: bool) -> None:
+        if type(paused) is not bool:
+            raise RuntimeError("Invalid input state")
+        self._input_paused = paused
+        await asyncio.to_thread(self._signal_input_sync)
 
     def _stop_input_sync(self) -> None:
         subprocess.run(
@@ -276,7 +304,7 @@ class Plugin:
             "iconPath": app.icon,
             "shortcutId": shortcut_ids.get(app.package),
             "removable": app.package in removable,
-            "secondScreen": StateStore.second_screen_enabled(state, app.package),
+            "launchMode": StateStore.launch_mode(state, app.package),
             "companionPackage": state["companions"].get(app.package),
         } for app in app_exports(home, package, data_home=data_home)]
         return sorted(apps, key=lambda app: app["name"].casefold())
@@ -297,7 +325,7 @@ class Plugin:
             "serviceRunning": self._service_running(),
             "sessionAvailable": steam_wayland_socket(uid) is not None,
             "autoAddApps": history["autoAddApps"],
-            "secondScreen": StateStore.second_screen_enabled(state),
+            "launchMode": StateStore.launch_mode(state),
             "secondScreenAvailable": self._second_screen_available(),
             "accountId": account_id,
             "userHome": str(home),
@@ -372,27 +400,31 @@ class Plugin:
             if enabled:
                 history["observedApps"] = sorted({*history["observedApps"], *(app["package"] for app in self._desktop_entries())})
 
-    async def set_second_screen_container(self, enabled: bool) -> None:
-        if type(enabled) is not bool:
-            raise RuntimeError("Invalid second screen setting")
-        _, _, home = self._user()
-        if enabled:
-            await self._prepare_second_screen()
-        with self._edit_state(home) as state:
-            StateStore.second_screen(state)["container"] = enabled
+    async def set_launch_mode_container(self, mode: str) -> None:
+        await self._set_launch_mode(None, mode)
 
-    async def set_second_screen_app(self, package: str, enabled: bool) -> None:
-        if not PACKAGE_RE.fullmatch(package) or type(enabled) is not bool:
-            raise RuntimeError("Invalid second screen setting")
+    async def set_launch_mode_app(self, package: str, mode: str) -> None:
+        if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package):
+            raise RuntimeError("Invalid app")
+        await self._set_launch_mode(package, mode)
+
+    async def _set_launch_mode(self, package: str | None, mode: str) -> None:
+        if mode not in StateStore.LAUNCH_MODES:
+            raise RuntimeError("Invalid launch mode")
         _, _, home = self._user()
-        if enabled:
+        if mode != "top":
             await self._prepare_second_screen()
         with self._edit_state(home) as state:
-            settings = StateStore.second_screen(state)
-            if enabled:
-                settings["apps"][package] = enabled
-            else:
-                settings["apps"].pop(package, None)
+            for settings, selected in ((StateStore.second_screen(state), mode == "dual"),
+                                       (state.setdefault("bottomScreen", StateStore.second_screen_defaults()), mode == "bottom")):
+                if package is None:
+                    settings["container"] = selected
+                elif selected:
+                    settings["apps"][package] = True
+                else:
+                    settings["apps"].pop(package, None)
+            if package is not None and mode != "dual":
+                state["companions"].pop(package, None)
 
     async def set_companion_app(self, package: str, companion: str | None) -> None:
         if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package):
@@ -810,19 +842,29 @@ class Plugin:
             raise RuntimeError("WAYDROID_START_FAILED")
         user_command = self._user_command(user, uid, home)
         unit = f"waydroid-manager-package-{uuid.uuid4().hex}"
-        unit_status = [*user_command, "systemctl", "--user", "show", unit, "--property=ActiveState", "--value"]
+        unit_status = unit_state_command(user_command, unit)
         service_was_active = self._service_running()
         completed = False
         try:
             progress("starting")
+            wait_until_idle(self._run)
             self._run(["systemctl", "start", SERVICE])
-            # Session start keeps Android hidden until an app or the full UI is requested.
-            self._run([
-                *user_command, "systemd-run", "--user", "--collect", "--quiet",
-                f"--unit={unit}", "--property=KillMode=control-group", "--property=TimeoutStopSec=45s",
-                "env", f"WAYLAND_DISPLAY={wayland}", "waydroid", "session", "start",
-            ])
-            self._wait_for_android(progress, unit_status, verify=verify)
+            for attempt in range(SESSION_START_ATTEMPTS):
+                if attempt:
+                    unit = f"waydroid-manager-package-{uuid.uuid4().hex}"
+                    unit_status = unit_state_command(user_command, unit)
+                # Session start keeps Android hidden until an app or the full UI is requested.
+                start_session_unit(self._run, user_command, unit, wayland)
+                try:
+                    self._wait_for_android(progress, unit_status, verify=verify)
+                    break
+                except SessionDied:
+                    # A session that dies at once is usually the leftover of a shortcut closed while it was starting.
+                    self._log_session_failure(user_command, unit)
+                    if attempt == SESSION_START_ATTEMPTS - 1:
+                        raise RuntimeError("WAYDROID_START_FAILED") from None
+                    self._cleanup_package_session(user_command, unit, unit_status, True)
+                    time.sleep(SESSION_RETRY_DELAY_SECONDS)
             with keep_package_guest_running(self._run):
                 yield
             completed = True
@@ -834,6 +876,13 @@ class Plugin:
                 decky.logger.warning("Could not close the temporary Android session: %s", error)
                 if completed:
                     raise RuntimeError("WAYDROID_CLEANUP_FAILED") from error
+
+    def _log_session_failure(self, user_command: list[str], unit: str) -> None:
+        try:
+            output = self._run([*user_command, "journalctl", "--user", "-u", unit, "-n", "10", "--no-pager"], timeout=10)
+            decky.logger.warning("Android session %s failed to start: %s", unit, output)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            decky.logger.warning("Could not read why the Android session failed to start: %s", error)
 
     def _cleanup_package_session(self, user_command: list[str], unit: str,
                                  unit_status: list[str], service_was_active: bool) -> None:
@@ -871,7 +920,7 @@ class Plugin:
                 except subprocess.TimeoutExpired:
                     state = None
                 if state is not None and state not in {"active", "activating"}:
-                    raise RuntimeError("WAYDROID_START_FAILED")
+                    raise SessionDied("WAYDROID_START_FAILED")
             else:
                 self._require_session()
             time.sleep(1)
@@ -908,6 +957,10 @@ class Plugin:
                     self._removable_packages()
         except zipfile.BadZipFile as error:
             raise RuntimeError("INVALID_PACKAGE_ARCHIVE") from error
+        except RuntimeError as error:
+            if is_abi_failure(error):
+                raise RuntimeError("PACKAGE_UNSUPPORTED_ABI") from error
+            raise
 
     async def install_package(self, value: str) -> bool:
         async with self._package_lock:
@@ -1034,9 +1087,11 @@ class Plugin:
                 self._forget_app_history(state["legacy"], package)
         if package is None:
             state["secondScreen"] = StateStore.second_screen_defaults()
+            state["bottomScreen"] = StateStore.second_screen_defaults()
             state["companions"] = {}
         else:
             StateStore.second_screen(state)["apps"].pop(package, None)
+            state["bottomScreen"]["apps"].pop(package, None)
             state["companions"] = {primary: companion for primary, companion in state["companions"].items()
                                    if package not in (primary, companion)}
         return active_ids
@@ -1110,6 +1165,7 @@ class Plugin:
         self._metrics_error = None
         self._runtime_lock = asyncio.Lock()
         self._desired_fps = None
+        self._input_paused = False
         self._runtime_updates = RuntimeUpdates(self._sync_runtime,
             lambda: bool(self._control and self._control.launch and self._control.release_task is None))
         self._package_lock = asyncio.Lock()

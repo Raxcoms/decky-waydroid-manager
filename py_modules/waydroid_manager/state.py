@@ -9,6 +9,7 @@ from .artwork import ARTWORK_RECORD
 
 
 class StateStore:
+    LAUNCH_MODES = ("top", "bottom", "dual")
     PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
     def __init__(self, home: Path):
         self.home = home
@@ -17,7 +18,7 @@ class StateStore:
     @staticmethod
     def defaults() -> dict:
         return {"accounts": {}, "removableApps": [], "artwork": {}, "secondScreen": StateStore.second_screen_defaults(),
-                "companions": {}}
+                "companions": {}, "bottomScreen": StateStore.second_screen_defaults()}
 
     @staticmethod
     def second_screen_defaults() -> dict:
@@ -33,6 +34,25 @@ class StateStore:
         if package is not None:
             return settings["apps"].get(package, False)
         return settings["container"]
+
+    @staticmethod
+    def bottom_screen_enabled(state: dict, package: str | None = None) -> bool:
+        """Whether the container or app opens on the bottom screen."""
+        settings = state.setdefault("bottomScreen", StateStore.second_screen_defaults())
+        enabled = settings["apps"].get(package, False) if package is not None else settings["container"]
+        # Dual screen takes over when both are set.
+        return enabled and not StateStore.second_screen_enabled(state, package)
+
+    @staticmethod
+    def launch_mode(state: dict, package: str | None = None) -> str:
+        if StateStore.second_screen_enabled(state, package):
+            return "dual"
+        return "bottom" if StateStore.bottom_screen_enabled(state, package) else "top"
+
+    @staticmethod
+    def bottom_only(state: dict, package: str | None = None) -> bool:
+        """Whether Android's only display is the bottom screen."""
+        return StateStore.bottom_screen_enabled(state, package)
 
     @staticmethod
     def shortcut_defaults() -> dict:
@@ -91,6 +111,7 @@ class StateStore:
             return state
         state["removableApps"] = self._strings(saved.get("removableApps"))
         state["secondScreen"] = self._second_screen_state(saved.get("secondScreen"))
+        state["bottomScreen"] = self._second_screen_state(saved.get("bottomScreen"))
         companions = saved.get("companions")
         if isinstance(companions, dict):
             state["companions"] = {package: companion for package, companion in companions.items()

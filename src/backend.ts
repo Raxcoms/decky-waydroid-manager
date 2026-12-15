@@ -1,19 +1,21 @@
 import { callable } from "@decky/api";
 
+export type LaunchMode = "top" | "bottom" | "dual";
+
 export type Status = {
   initialized: boolean;
   hasAppEntries: boolean;
   serviceRunning: boolean;
   sessionAvailable: boolean;
   autoAddApps: boolean;
-  secondScreen: boolean;
+  launchMode: LaunchMode;
   secondScreenAvailable: boolean;
   accountId: number | null;
   userHome: string;
   waydroidShortcutId?: number;
 };
 
-export type AndroidApp = { name: string; package: string; icon: string; iconPath: string; shortcutId?: number; removable: boolean; secondScreen: boolean; companionPackage?: string };
+export type AndroidApp = { name: string; package: string; icon: string; iconPath: string; shortcutId?: number; removable: boolean; launchMode: LaunchMode; companionPackage?: string };
 export type Shortcut = { accountId: number; name: string; exe: string; startDir: string; launchOptions: string; icon: string; key: string };
 export type ArtworkRole = "portrait" | "hero" | "landscape";
 export type ImageProgress = { stage: "preparing" | "downloading" | "finalizing" | "starting" | "booting" | "audio" | "language" | "apps" | "cleaning" | "stopping" | "deleting" | "checking" | "extracting" | "building" | "ready"; percent: number | null };
@@ -32,8 +34,8 @@ export const getAppShortcut = callable<[number, string], Shortcut>("get_app_shor
 export const saveShortcutRecord = callable<[number, string, number], void>("record_shortcut");
 export const removeShortcutRecord = callable<[number, string], void>("remove_shortcut_record");
 export const setAutoAddApps = callable<[number, boolean], void>("set_auto_add_apps");
-export const setSecondScreenContainer = callable<[boolean], void>("set_second_screen_container");
-export const setSecondScreenApp = callable<[string, boolean], void>("set_second_screen_app");
+export const setLaunchModeContainer = callable<[LaunchMode], void>("set_launch_mode_container");
+export const setLaunchModeApp = callable<[string, LaunchMode], void>("set_launch_mode_app");
 export const setCompanionApp = callable<[string, string | null], void>("set_companion_app");
 export const pendingAutoShortcuts = callable<[number, number[] | null], Shortcut[]>("pending_auto_shortcuts");
 export const pendingShortcutRemovals = callable<[number, number[] | null], { ids: number[]; waiting: boolean }>("pending_shortcut_removals");
@@ -44,6 +46,8 @@ export const confirmPackageInstall = callable<[string, string, boolean], void>("
 
 export const getPackageProgress = callable<[string, string], { stage: string; confirmation?: string }>("get_package_progress");
 export const syncRuntime = callable<[number | null], void>("sync_runtime");
+export const bottomOnlyActive = callable<[], boolean>("bottom_only_active");
+export const setInputPaused = callable<[boolean], void>("set_input_paused");
 export const pendingArtwork = callable<[number], { key: string; appId: number }[]>("pending_shortcut_artwork");
 export const getArtwork = callable<[number, string, number], Artwork>("get_shortcut_artwork");
 export const recordGeneratedArtwork = callable<[number, number, ArtworkRole, string, number], void>("record_shortcut_artwork");

@@ -1,0 +1,199 @@
+#!/usr/bin/python3
+"""Show a loading screen on the bottom screen until the launch is presented."""
+import argparse
+import io
+import math
+import os
+from pathlib import Path
+import signal
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
+from waydroid_manager.loading import LOGO, banner_background, icon_background, label, language, load_target
+from waydroid_manager.proc import process_identity
+from waydroid_manager.second_screen import discover_external_display
+from waydroid_manager.state import StateStore
+
+SPINNER_SWEEP = 1.6
+# Landscape banner layout in artwork units, scaled to the screen
+BANNER_WIDTH, BANNER_HEIGHT, BANNER_ICON, BANNER_GAP, BANNER_FONT = 920, 430, 184, 36, 54
+POLL_MILLISECONDS = 200
+
+
+
+def parse():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--package", default="")
+    parser.add_argument("--primary", required=True, help="Steam's Wayland socket, never used for this screen")
+    parser.add_argument("--status", type=Path, required=True)
+    parser.add_argument("--owner", type=int, required=True, help="Launch process whose end closes the screen")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse()
+    home = Path.home()
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
+    target = load_target(home, data_home, StateStore(home).load(), args.package or None)
+    external = discover_external_display(os.getuid(), primary=Path(args.primary)) if target else None
+    if target is None or external is None:
+        return 0
+    os.environ.update(GDK_BACKEND="wayland", WAYLAND_DISPLAY=str(external.socket))
+
+    import cairo
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("PangoCairo", "1.0")
+    gi.require_version("Rsvg", "2.0")
+    from gi.repository import GLib, Gdk, Gtk, Pango, PangoCairo, Rsvg
+    from PIL import Image
+
+    if target.icon:
+        icon = Image.open(io.BytesIO(target.icon)).convert("RGBA")
+    else:
+        handle = Rsvg.Handle.new_from_file(str(LOGO))
+        icon = Image.new("RGBA", (512, 512))
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 512, 512)
+        context = cairo.Context(surface)
+        context.scale(512 / 100, 512 / 100)
+        handle.render_cairo(context)
+        icon = Image.frombuffer("RGBA", (512, 512), bytes(surface.get_data()), "raw", "BGRA", 0, 1)
+    top, _ = icon_background(icon)
+    text_language = language(home)
+    state = {"stage": "starting", "start": GLib.get_monotonic_time(), "size": None, "background": None, "icon": None}
+
+    def to_surface(image):
+        data = bytearray(image.convert("RGBa").tobytes("raw", "BGRa"))
+        return cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, image.width, image.height)
+
+    def build(width, height, unit):
+        state["background"] = to_surface(banner_background(icon, (width, height)).convert("RGBA"))
+        side = round(BANNER_ICON * unit)
+        padding = side * 0.08
+        ratio = (side - 2 * padding) / max(icon.size)
+        fitted = icon.resize((max(round(icon.width * ratio), 1), max(round(icon.height * ratio), 1)), Image.LANCZOS)
+        # Layout follows the icon's visible shape, not its transparent padding.
+        visible = fitted.getchannel("A").getbbox() or (0, 0, *fitted.size)
+        state["icon"] = (to_surface(fitted), fitted.size, side, visible)
+        state["size"] = (width, height)
+
+    def text(context, content, size, bold, width, lines=1):
+        layout = PangoCairo.create_layout(context)
+        layout.set_font_description(Pango.FontDescription(f"Sans {'Bold ' if bold else ''}{round(size)}px"))
+        layout.set_width(round(width * Pango.SCALE))
+        layout.set_ellipsize(Pango.EllipsizeMode.END)
+        layout.set_height(-lines)
+        layout.set_text(content, -1)
+        return layout
+
+    def show(context, layout, x, y, shadow=0.0, alpha=1.0):
+        if shadow:
+            context.move_to(x, y + shadow)
+            context.set_source_rgba(0.02, 0.03, 0.06, 0.73)
+            PangoCairo.show_layout(context, layout)
+        context.move_to(x, y)
+        context.set_source_rgba(0.97, 0.98, 1, alpha)
+        PangoCairo.show_layout(context, layout)
+
+    def draw(widget, context):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        unit = min(width / BANNER_WIDTH, height / BANNER_HEIGHT)
+        if state["size"] != (width, height):
+            build(width, height, unit)
+        context.set_source_surface(state["background"], 0, 0)
+        context.paint()
+        icon_surface, fitted, side, visible = state["icon"]
+        gap = BANNER_GAP * unit
+        font = BANNER_FONT * unit
+        title = text(context, target.name, font, True, (BANNER_WIDTH - BANNER_ICON - BANNER_GAP - 136) * unit, lines=2)
+        title_width, title_height = title.get_pixel_size()
+        # The companion name sits below the title as secondary information.
+        extra = text(context, target.companion, font * 0.5, False, (BANNER_WIDTH - BANNER_ICON - BANNER_GAP - 136) * unit) if target.companion else None
+        extra_width, extra_height = extra.get_pixel_size() if extra else (0, 0)
+        text_height = title_height + (extra_height + font * 0.1 if extra else 0)
+        text_width = max(title_width, extra_width)
+        spinner = font * 0.8
+        status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
+        status_width, status_height = status.get_pixel_size()
+        # The icon and name are centered on the screen, with the spinner and status centered in the space below.
+        icon_height = visible[3] - visible[1]
+        row_height = max(icon_height, text_height)
+        progress = max(spinner, status_height)
+        top = (height - row_height) / 2
+        icon_width = visible[2] - visible[0]
+        left = (width - (icon_width + gap + text_width)) / 2
+        context.set_source_surface(icon_surface, left - visible[0], top + (row_height - icon_height) / 2 - visible[1])
+        context.paint()
+        text_top = top + (row_height - text_height) / 2
+        show(context, title, left + icon_width + gap, text_top, shadow=font * 0.06)
+        if extra:
+            show(context, extra, left + icon_width + gap, text_top + title_height + font * 0.1, alpha=0.75)
+        y = (top + row_height + height - progress) / 2
+        elapsed = (GLib.get_monotonic_time() - state["start"]) / 1e6
+        angle = elapsed * 2 * math.pi / SPINNER_SWEEP
+        progress_left = (width - (spinner + font * 0.3 + status_width)) / 2
+        cx, cy, radius = progress_left + spinner / 2, y + progress / 2, spinner / 2 - font * 0.05
+        context.new_path()
+        context.set_line_width(font * 0.1)
+        context.set_line_cap(cairo.LINE_CAP_ROUND)
+        context.set_source_rgba(1, 1, 1, 0.18)
+        context.arc(cx, cy, radius, 0, 2 * math.pi)
+        context.stroke()
+        context.set_source_rgba(0.97, 0.98, 1, 1)
+        context.new_path()
+        context.arc(cx, cy, radius, angle, angle + math.pi * 0.7)
+        context.stroke()
+        show(context, status, progress_left + spinner + font * 0.3, y + (progress - status_height) / 2, alpha=0.75)
+        return False
+
+    window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+    window.set_title("Waydroid")
+    window.set_decorated(False)
+    area = Gtk.DrawingArea()
+    area.connect("draw", draw)
+    window.add(area)
+    # Gamescope ignores fullscreen sizing, so match the output's own size.
+    geometry = Gdk.Display.get_default().get_monitor(0).get_geometry()
+    window.set_default_size(geometry.width, geometry.height)
+    window.connect("destroy", Gtk.main_quit)
+
+    owner = process_identity(args.owner)
+    shown = args.status.with_name("loading-shown")
+
+    def poll():
+        if owner is None or process_identity(args.owner) != owner:
+            Gtk.main_quit()
+            return False
+        try:
+            stage = args.status.read_text().strip()
+        except OSError:
+            stage = ""
+        if stage in ("opening", "done"):
+            # Keep covering the screen until the app launch finished and Android drew a frame since it started.
+            try:
+                state["opened"] = state.get("opened") or args.status.stat().st_mtime
+                drawn = shown.stat().st_mtime > state["opened"]
+            except OSError:
+                drawn = False
+            if drawn and stage == "done":
+                Gtk.main_quit()
+                return False
+        state["stage"] = stage or state["stage"]
+        return True
+
+    GLib.timeout_add(POLL_MILLISECONDS, poll)
+    GLib.timeout_add(16, lambda: area.queue_draw() or True)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
+    window.show_all()
+    window.fullscreen()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:
+        print(f"Waydroid loading screen unavailable: {error}", file=sys.stderr)
+        sys.exit(0)

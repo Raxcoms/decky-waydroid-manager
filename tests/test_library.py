@@ -1,3 +1,4 @@
+import logging
 import importlib.util
 import asyncio
 import copy
@@ -19,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py_modules"))
 if os.name == "nt":
     sys.modules.setdefault("pwd", types.SimpleNamespace())
-sys.modules.setdefault("decky", types.SimpleNamespace(DECKY_PLUGIN_DIR=str(ROOT)))
+sys.modules.setdefault("decky", types.SimpleNamespace(DECKY_PLUGIN_DIR=str(ROOT), logger=logging.getLogger("decky")))
 spec = importlib.util.spec_from_file_location("waydroid_backend", ROOT / "main.py")
 backend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backend)
@@ -535,9 +536,14 @@ class PackageSessionTests(unittest.TestCase):
         self.removed = []
         self.plugin._run = self.run_command
         self.plugin._remove_installed_package = self.remove
+        retry_delay = patch.object(backend, "SESSION_RETRY_DELAY_SECONDS", 0)
+        retry_delay.start()
+        self.addCleanup(retry_delay.stop)
 
     def run_command(self, command, **kwargs):
         self.commands.append(command)
+        if command[0] == "pgrep":
+            raise RuntimeError("")
         if command == ["systemctl", "start", backend.SERVICE]:
             self.service_active = True
         if command == ["systemctl", "stop", backend.SERVICE]:
@@ -674,6 +680,20 @@ class PackageSessionTests(unittest.TestCase):
             self.plugin._uninstall_package("example.app")
         self.assertEqual(self.removed, [])
         self.assertEqual(self.plugin._package_progress, {"operation": "uninstall", "target": "example.app", "stage": "failed"})
+
+    def test_session_that_dies_right_after_starting_is_started_again(self):
+        starts = []
+        run = self.plugin._run
+        def run_with_failed_first_start(command, **kwargs):
+            if "systemd-run" in command:
+                starts.append(command)
+                first = len(starts) == 1
+                self.unit_state, self.booted = ("failed", "0") if first else ("active", "1")
+            return run(command, **kwargs)
+        self.plugin._run = run_with_failed_first_start
+        self.plugin._uninstall_package("example.app")
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(self.removed, ["example.app"])
 
     def test_progress_tracks_boot_cleanup_and_library_handoff(self):
         stages = []

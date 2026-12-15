@@ -1,4 +1,4 @@
-import { getStatus, listApps, installGapps, startService, stopService, restartService, uninstallApp, getWaydroidShortcut, getAppShortcut, removeShortcutRecord, setAutoAddApps, setSecondScreenContainer, setSecondScreenApp, setCompanionApp, pendingAutoShortcuts, legacyShortcuts, removeWaydroidImage, installPackage, type Status, type AndroidApp } from "./backend";
+import { setLaunchModeApp, setLaunchModeContainer, getStatus, listApps, installGapps, startService, stopService, restartService, uninstallApp, getWaydroidShortcut, getAppShortcut, removeShortcutRecord, setAutoAddApps, setCompanionApp, pendingAutoShortcuts, legacyShortcuts, removeWaydroidImage, installPackage, type Status, type AndroidApp, type LaunchMode } from "./backend";
 import { addToSteam, removeFromSteam, launchSteamShortcut, requireSteamAccount, retrySteamShortcutRemovals, updateSteamShortcut } from "./steam";
 import { definePlugin, FileSelectionType, openFilePicker, toaster, useQuickAccessVisible } from "@decky/api";
 import {
@@ -18,12 +18,15 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactElement, type Ref } from "react";
 import { t } from "./i18n";
 import { watchRuntime } from "./runtime";
-import { watchShortcutArtwork } from "./artwork";
+import { watchInputFocus } from "./inputFocus";
+import { watchBottomOnlyLaunch } from "./topScreen";
+import { fallbackIcon, watchShortcutArtwork } from "./artwork";
 import { operationError } from "./errors";
 import { currentSteamAccount, liveShortcutIds } from "./library";
 import { PackageOperationModal } from "./PackageOperationModal";
 import { ImageOperationModal } from "./ImageOperationModal";
-import { CompanionAppModal } from "./CompanionAppModal";
+import { CompanionMenu } from "./CompanionMenu";
+import { LaunchModeMenu } from "./LaunchModeMenu";
 import { AppListState } from "./panelState";
 
 function AndroidRobotIcon() {
@@ -66,7 +69,7 @@ function reportError(error: unknown, setMessage?: (message: string | null) => vo
     WAYDROID_LAUNCH_STARTING: "androidLaunchStarting",
     WAYDROID_LAUNCH_ACTIVE: "androidLaunchActive",
     WAYDROID_CLEANUP_FAILED: "packageCleanupFailed",
-    XAPK_TOO_MANY_APKS: "xapkTooManyApks", PACKAGE_NO_SPACE: "packageNoSpace",
+    XAPK_TOO_MANY_APKS: "xapkTooManyApks", PACKAGE_NO_SPACE: "packageNoSpace", PACKAGE_UNSUPPORTED_ABI: "packageUnsupportedAbi",
     IMAGE_APP_EXPORT_TIMEOUT: "imageAppExportTimeout",
     STEAM_SHORTCUT_CLEANUP_PENDING: "steamCleanupPending",
   };
@@ -184,6 +187,19 @@ function AppMenu({ release, ...props }: MenuProps & { release: () => void }) {
   return <Menu {...props} />;
 }
 
+// Used by menu options, which show their own result: true when the change was applied.
+async function changeSetting(apply: () => Promise<void>, setMessage: (message: string | null) => void, busyMessage?: string) {
+  try {
+    if (busyMessage) setMessage(busyMessage);
+    await apply();
+    setMessage(null);
+    return true;
+  } catch (error) {
+    reportError(error, setMessage);
+    return false;
+  }
+}
+
 type AppRowProps = {
   app: AndroidApp;
   accountId: number | null;
@@ -191,14 +207,14 @@ type AppRowProps = {
   rowRef?: Ref<HTMLDivElement>;
   setShortcutId: (id?: number) => void;
   onUninstalled: () => void;
-  setSecondScreen: (enabled: boolean) => void;
+  setLaunchMode: (mode: LaunchMode) => void;
   secondScreenAvailable: boolean;
   apps: AndroidApp[];
   setCompanion: (packageName?: string) => void;
   setMessage: (message: string | null) => void;
 };
 
-function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, setSecondScreen, secondScreenAvailable, apps, setCompanion, setMessage }: AppRowProps) {
+function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, setLaunchMode, secondScreenAvailable, apps, setCompanion, setMessage }: AppRowProps) {
   const add = async () => {
     const account = requireSteamAccount(accountId);
     const shortcut = await getAppShortcut(account, app.package);
@@ -220,11 +236,10 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
     }
     launchSteamShortcut(app.shortcutId, requireSteamAccount(accountId));
   };
-  const companion = apps.find((candidate) => candidate.package === app.companionPackage);
-  const saveCompanion = async (packageName: string | null) => {
+  const saveCompanion = (packageName: string | null) => changeSetting(async () => {
     await setCompanionApp(app.package, packageName);
     setCompanion(packageName ?? undefined);
-  };
+  }, setMessage);
   const openMenu = () => {
     const release = appListState.retainForOverlay();
     try {
@@ -236,25 +251,13 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
           ) : (
             <MenuItem onSelected={run(add, async () => {}, setMessage)}>{t("addToSteam")}</MenuItem>
           )}
-          {(secondScreenAvailable || app.secondScreen) && <MenuItem onSelected={() => {
-            openModal(<ImageOperationModal
-              operation={app.secondScreen ? "disableDisplay" : "enableDisplay"}
-              onError={(error) => reportError(error, setMessage)}
-              perform={async () => {
-                await setSecondScreenApp(app.package, !app.secondScreen);
-                setSecondScreen(!app.secondScreen);
-              }}
-            />);
-          }}>{app.secondScreen ? t("disableSecondScreen") : t("enableSecondScreen")}</MenuItem>}
-          {app.secondScreen && <MenuItem onSelected={app.companionPackage
-            ? run(() => saveCompanion(null), async () => {}, setMessage)
-            : () => openModal(<CompanionAppModal app={app} apps={apps} onSelect={saveCompanion}
-                onError={(error) => reportError(error, setMessage)} />)}>
-            <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, width: "100%" }}>
-              <span>{t(app.companionPackage ? "unlinkCompanion" : "linkCompanion")}</span>
-              {companion?.icon && <img src={companion.icon} alt={companion.name} width={24} height={24} style={{ objectFit: "contain" }} />}
-            </span>
-          </MenuItem>}
+          <LaunchModeMenu mode={app.launchMode} available={secondScreenAvailable}
+            onSelect={(mode) => changeSetting(async () => {
+              await setLaunchModeApp(app.package, mode);
+              setLaunchMode(mode);
+            }, setMessage, mode !== "top" ? t("displayPreparing") : undefined)}>
+            {(mode) => mode === "dual" && <CompanionMenu app={app} apps={apps} onSelect={saveCompanion} />}
+          </LaunchModeMenu>
           {app.removable && (
             <MenuItem onSelected={() => openModal(
               <PackageOperationModal name={app.name} operation="uninstall" target={app.package} onError={(error) => reportError(error, setMessage)} perform={async () => {
@@ -276,7 +279,7 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
 
   const icon = app.icon
     ? <img src={app.icon} alt="" width={24} height={24} />
-    : <AndroidRobotIcon />;
+    : <img src={fallbackIcon} alt={t("androidRobot")} width={24} height={24} />;
   return (
     <PanelSectionRow>
       <Field ref={rowRef} label={app.name} description={app.package} icon={icon} padding="standard"
@@ -424,24 +427,13 @@ function Content() {
           <MenuItem onSelected={status.waydroidShortcutId
             ? run(removeWaydroidShortcut, async () => {}, setMessage, [t("waydroid"), t("removedFromSteam")])
             : run(addWaydroid, async () => {}, setMessage)}>
-            {status.waydroidShortcutId ? t("removeWaydroidShortcut") : t("addWaydroid")}
+            {status.waydroidShortcutId ? t("removeFromSteam") : t("addToSteam")}
           </MenuItem>
-          {(status.secondScreenAvailable || status.secondScreen) && <MenuItem onSelected={() => {
-            openModal(<ImageOperationModal
-              operation={status.secondScreen ? "disableDisplay" : "enableDisplay"}
-              title={t(status.secondScreen ? "disableFullSecondScreen" : "enableFullSecondScreen")}
-              onError={(error) => reportError(error, setMessage)}
-              perform={async () => {
-                await setSecondScreenContainer(!status.secondScreen);
-                setStatus((current) => current ? { ...current, secondScreen: !status.secondScreen } : current);
-              }}
-            />);
-          }}>{status.secondScreen ? t("disableFullSecondScreen") : t("enableFullSecondScreen")}</MenuItem>}
-          <MenuItem onSelected={() => openModal(<ImageOperationModal
-            operation="remove"
-            perform={removeWaydroid}
-            onError={(error) => reportError(error, setMessage)}
-          />)}>{t("removeWaydroidButton")}</MenuItem>
+          <LaunchModeMenu mode={status.launchMode} available={status.secondScreenAvailable}
+            onSelect={(mode) => changeSetting(async () => {
+              await setLaunchModeContainer(mode);
+              setStatus((current) => current ? { ...current, launchMode: mode } : current);
+            }, setMessage, mode !== "top" ? t("displayPreparing") : undefined)} />
         </AppMenu>,
       );
     } catch (error) {
@@ -483,9 +475,13 @@ function Content() {
               <ButtonItem
                 layout="below"
                 bottomSeparator="none"
-                onClick={openWaydroidMenu}
+                onClick={() => openModal(<ImageOperationModal
+                  operation="remove"
+                  perform={removeWaydroid}
+                  onError={(error) => reportError(error, setMessage)}
+                />)}
               >
-                {t("waydroidActions")}
+                {t("removeWaydroidButton")}
               </ButtonItem>
             </PanelSectionRow>
           </>
@@ -538,6 +534,10 @@ function Content() {
               onChange={(enabled) => run(() => setAutoAddApps(requireSteamAccount(status.accountId), enabled), refresh, setMessage)()}
             />
           </PanelSectionRow>
+          <PanelSectionRow>
+            <Field label={t("waydroid")} description={t("waydroidDescription")} icon={<img src={fallbackIcon} alt={t("androidRobot")} width={24} height={24} />} padding="standard"
+              bottomSeparator="standard" focusable highlightOnFocus onActivate={openWaydroidMenu} />
+          </PanelSectionRow>
           {shownApps.map((app, index) => (
             <AppRow
               key={app.package}
@@ -549,7 +549,8 @@ function Content() {
               rowRef={app.package === appToFocus ? nextAppRow : undefined}
               setShortcutId={(id) => setApps((current) => current.map((item) => item.package === app.package ? { ...item, shortcutId: id } : item))}
               onUninstalled={() => setApps((current) => current.filter((item) => item.package !== app.package).map((item) => item.companionPackage === app.package ? { ...item, companionPackage: undefined } : item))}
-              setSecondScreen={(enabled) => setApps((current) => current.map((item) => item.package === app.package ? { ...item, secondScreen: enabled } : item))}
+              setLaunchMode={(launchMode) => setApps((current) => current.map((item) => item.package === app.package
+                ? { ...item, launchMode, companionPackage: launchMode === "dual" ? item.companionPackage : undefined } : item))}
               secondScreenAvailable={status?.secondScreenAvailable === true}
               setMessage={setMessage}
             />
@@ -593,6 +594,8 @@ function Content() {
 
 export default definePlugin(() => {
   const stopRuntime = watchRuntime();
+  const stopInputFocus = watchInputFocus();
+  const stopTopScreen = watchBottomOnlyLaunch();
   const stopAutoShortcuts = watchAutoShortcuts();
   const stopArtwork = watchShortcutArtwork();
   return {
@@ -602,6 +605,8 @@ export default definePlugin(() => {
     icon: <AndroidRobotIcon />,
     onDismount: () => {
       stopRuntime();
+      stopInputFocus();
+      stopTopScreen();
       stopAutoShortcuts();
       stopArtwork();
     },
