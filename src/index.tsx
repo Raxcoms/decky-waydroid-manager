@@ -25,7 +25,7 @@ import { operationError } from "./errors";
 import { currentSteamAccount, liveShortcutIds } from "./library";
 import { PackageOperationModal } from "./PackageOperationModal";
 import { ImageOperationModal } from "./ImageOperationModal";
-import { CompanionAppModal } from "./CompanionAppModal";
+import { CompanionMenu } from "./CompanionMenu";
 import { LaunchModeMenu } from "./LaunchModeMenu";
 import { AppListState } from "./panelState";
 
@@ -187,9 +187,10 @@ function AppMenu({ release, ...props }: MenuProps & { release: () => void }) {
   return <Menu {...props} />;
 }
 
-async function changeLaunchMode(apply: () => Promise<void>, mode: LaunchMode, setMessage: (message: string | null) => void) {
+// Used by menu options, which show their own result: true when the change was applied.
+async function changeSetting(apply: () => Promise<void>, setMessage: (message: string | null) => void, busyMessage?: string) {
   try {
-    if (mode !== "top") setMessage(t("displayPreparing"));
+    if (busyMessage) setMessage(busyMessage);
     await apply();
     setMessage(null);
     return true;
@@ -235,11 +236,10 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
     }
     launchSteamShortcut(app.shortcutId, requireSteamAccount(accountId));
   };
-  const companion = apps.find((candidate) => candidate.package === app.companionPackage);
-  const saveCompanion = async (packageName: string | null) => {
+  const saveCompanion = (packageName: string | null) => changeSetting(async () => {
     await setCompanionApp(app.package, packageName);
     setCompanion(packageName ?? undefined);
-  };
+  }, setMessage);
   const openMenu = () => {
     const release = appListState.retainForOverlay();
     try {
@@ -252,20 +252,11 @@ function AppRow({ app, accountId, isLast, rowRef, setShortcutId, onUninstalled, 
             <MenuItem onSelected={run(add, async () => {}, setMessage)}>{t("addToSteam")}</MenuItem>
           )}
           <LaunchModeMenu mode={app.launchMode} available={secondScreenAvailable}
-            onSelect={(mode) => changeLaunchMode(async () => {
+            onSelect={(mode) => changeSetting(async () => {
               await setLaunchModeApp(app.package, mode);
               setLaunchMode(mode);
-            }, mode, setMessage)}>
-            {(mode) => <>
-          {mode === "dual" && <MenuItem onSelected={() => openModal(<CompanionAppModal app={app} apps={apps}
-            companion={app.companionPackage} onSelect={saveCompanion}
-            onError={(error) => reportError(error, setMessage)} />)}>
-            <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, width: "100%" }}>
-              <span>{t("companionApp")}: {companion?.name ?? t("homeLauncher")}</span>
-              {companion?.icon && <img src={companion.icon} alt="" width={24} height={24} style={{ objectFit: "contain" }} />}
-            </span>
-          </MenuItem>}
-            </>}
+            }, setMessage, mode !== "top" ? t("displayPreparing") : undefined)}>
+            {(mode) => mode === "dual" && <CompanionMenu app={app} apps={apps} onSelect={saveCompanion} />}
           </LaunchModeMenu>
           {app.removable && (
             <MenuItem onSelected={() => openModal(
@@ -439,10 +430,10 @@ function Content() {
             {status.waydroidShortcutId ? t("removeWaydroidShortcut") : t("addWaydroid")}
           </MenuItem>
           <LaunchModeMenu mode={status.launchMode} available={status.secondScreenAvailable}
-            onSelect={(mode) => changeLaunchMode(async () => {
+            onSelect={(mode) => changeSetting(async () => {
               await setLaunchModeContainer(mode);
               setStatus((current) => current ? { ...current, launchMode: mode } : current);
-            }, mode, setMessage)} />
+            }, setMessage, mode !== "top" ? t("displayPreparing") : undefined)} />
           <MenuItem onSelected={() => openModal(<ImageOperationModal
             operation="remove"
             perform={removeWaydroid}

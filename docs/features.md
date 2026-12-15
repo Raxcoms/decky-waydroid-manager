@@ -117,10 +117,13 @@ cleanup details.
 
 1. Set the app's launch mode to **Dual screen**.
 2. Open the app's menu and choose **Companion app**. It shows the current companion.
-3. Pick another installed Android app, or **Home Launcher** for a blank Waydroid
-   screen, and save.
+3. Pick another installed Android app from the list. The choice applies right away.
 4. Launch the app's Steam shortcut. The companion opens on the bottom screen while
    input focus stays on the app.
+
+**Default** means no companion: Android decides what the second screen shows.
+Apps that use both screens on their own, such as dual-screen games, draw their own
+content there. Otherwise it is a blank Waydroid screen.
 
 Changes apply on the next launch. Leaving dual mode clears the companion.
 
