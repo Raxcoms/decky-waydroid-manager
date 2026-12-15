@@ -16,7 +16,7 @@ FALLBACK_COLORS = ("#292929", "#171717")
 
 LABELS = {
     "en": {"starting": "Starting Waydroid", "booting": "Starting Android", "opening": "Launching {name}"},
-    "pt": {"starting": "Iniciando o Waydroid", "booting": "Iniciando o Android", "opening": "Iniciando {name}"},
+    "pt": {"starting": "Iniciando o Waydroid", "booting": "Iniciando o Android", "opening": "Iniciando o {name}"},
 }
 
 

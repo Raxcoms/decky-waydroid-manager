@@ -62,7 +62,7 @@ class LoadingTests(unittest.TestCase):
             self.assertEqual(language(home), "en")
 
     def test_labels_follow_the_language(self):
-        self.assertEqual(label("pt_BR", "opening", "App"), "Iniciando App")
+        self.assertEqual(label("pt_BR", "opening", "App"), "Iniciando o App")
         self.assertEqual(label("de", "booting", "App"), "Starting Android")
         self.assertEqual(label("en", "unknown", "App"), "Starting Waydroid")
 
