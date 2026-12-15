@@ -9,6 +9,7 @@ from .artwork import ARTWORK_RECORD
 
 
 class StateStore:
+    LAUNCH_MODES = ("top", "bottom", "dual")
     PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
     def __init__(self, home: Path):
         self.home = home
@@ -38,16 +39,20 @@ class StateStore:
     def bottom_screen_enabled(state: dict, package: str | None = None) -> bool:
         """Whether the container or app opens on the bottom screen."""
         settings = state.setdefault("bottomScreen", StateStore.second_screen_defaults())
-        if package is not None:
-            return settings["apps"].get(package, False)
-        # The full shortcut already spans both screens when second screen support is on.
-        return settings["container"] and not StateStore.second_screen_enabled(state)
+        enabled = settings["apps"].get(package, False) if package is not None else settings["container"]
+        # Dual screen takes over when both are set.
+        return enabled and not StateStore.second_screen_enabled(state, package)
+
+    @staticmethod
+    def launch_mode(state: dict, package: str | None = None) -> str:
+        if StateStore.second_screen_enabled(state, package):
+            return "dual"
+        return "bottom" if StateStore.bottom_screen_enabled(state, package) else "top"
 
     @staticmethod
     def bottom_only(state: dict, package: str | None = None) -> bool:
         """Whether Android's only display is the bottom screen."""
-        return (StateStore.bottom_screen_enabled(state, package)
-                and not StateStore.second_screen_enabled(state, package))
+        return StateStore.bottom_screen_enabled(state, package)
 
     @staticmethod
     def shortcut_defaults() -> dict:

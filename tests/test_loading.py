@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
-from waydroid_manager.loading import bottom_package, label, language, load_target
+from waydroid_manager.loading import label, language, load_target, uses_bottom_screen
 from waydroid_manager.state import StateStore
 
 
@@ -23,17 +23,13 @@ def state(dual=False, bottom=False, companion=None, container_dual=False, contai
 
 
 class LoadingTests(unittest.TestCase):
-    def test_bottom_screen_shows_the_app_that_opens_there(self):
-        self.assertEqual(bottom_package(state(), "app"), (False, None))
-        self.assertEqual(bottom_package(state(bottom=True), "app"), (True, "app"))
-        self.assertEqual(bottom_package(state(dual=True), "app"), (True, None))
-        self.assertEqual(bottom_package(state(dual=True, companion="other"), "app"), (True, "other"))
-        self.assertEqual(bottom_package(state(dual=True, bottom=True, companion="other"), "app"), (True, "app"))
-
-    def test_container_uses_the_waydroid_visuals(self):
-        self.assertEqual(bottom_package(state(), None), (False, None))
-        self.assertEqual(bottom_package(state(container_dual=True), None), (True, None))
-        self.assertEqual(bottom_package(state(container_bottom=True), None), (True, None))
+    def test_bottom_screen_is_used_by_bottom_and_dual_modes(self):
+        self.assertFalse(uses_bottom_screen(state(), "app"))
+        self.assertTrue(uses_bottom_screen(state(bottom=True), "app"))
+        self.assertTrue(uses_bottom_screen(state(dual=True), "app"))
+        self.assertFalse(uses_bottom_screen(state(), None))
+        self.assertTrue(uses_bottom_screen(state(container_dual=True), None))
+        self.assertTrue(uses_bottom_screen(state(container_bottom=True), None))
 
     @unittest.skipIf(os.name == "nt", "Requires Unix file flags")
     def test_target_uses_the_exported_launcher_entry(self):
@@ -48,8 +44,13 @@ class LoadingTests(unittest.TestCase):
             target = load_target(home, home / ".local/share", state(bottom=True), "app")
             self.assertEqual((target.name, target.package, target.icon), ("Example", "app", b"png"))
             self.assertIsNone(load_target(home, home / ".local/share", state(), "app"))
-            fallback = load_target(home, home / ".local/share", state(dual=True), "app")
-            self.assertEqual((fallback.name, fallback.package, fallback.icon), ("Waydroid", None, None))
+            self.assertIsNone(target.companion)
+            (applications / "waydroid.other.desktop").write_text(
+                f"[Desktop Entry]\nName=Partner\nIcon={icon}\nExec=waydroid app launch other\n")
+            dual = load_target(home, home / ".local/share", state(dual=True, companion="other"), "app")
+            self.assertEqual((dual.name, dual.package, dual.companion), ("Example", "app", "Partner"))
+            container = load_target(home, home / ".local/share", state(container_dual=True), None)
+            self.assertEqual((container.name, container.package, container.icon), ("Waydroid", None, None))
 
     def test_language_follows_steam(self):
         with tempfile.TemporaryDirectory() as directory:

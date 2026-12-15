@@ -88,6 +88,10 @@ class StateStoreTests(unittest.TestCase):
             self.assertFalse(StateStore.bottom_screen_enabled(state, "bad/package"))
             state["secondScreen"]["container"] = True
             self.assertFalse(StateStore.bottom_screen_enabled(state))
+            self.assertEqual(StateStore.launch_mode(state), "dual")
+            state["secondScreen"]["apps"]["example.app"] = True
+            self.assertEqual(StateStore.launch_mode(state, "example.app"), "dual")
+            self.assertEqual(StateStore.launch_mode(state, "other.app"), "top")
 
     @unittest.skipIf(os.name == "nt", "Requires Unix symlinks")
     def test_state_directory_cannot_escape_the_user_home(self):

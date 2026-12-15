@@ -25,28 +25,24 @@ class LoadingTarget:
     name: str
     package: str | None
     icon: bytes | None
+    companion: str | None = None
 
 
-def bottom_package(state: dict, package: str | None) -> tuple[bool, str | None]:
-    """Return whether the bottom screen is used and which app it will show."""
-    dual = StateStore.second_screen_enabled(state, package)
-    bottom = StateStore.bottom_screen_enabled(state, package)
-    if bottom:
-        return True, package
-    if dual:
-        return True, state["companions"].get(package) if package else None
-    return False, None
+def uses_bottom_screen(state: dict, package: str | None) -> bool:
+    return StateStore.launch_mode(state, package) != "top"
 
 
 def load_target(home: Path, data_home: Path, state: dict, package: str | None) -> LoadingTarget | None:
-    used, shown = bottom_package(state, package)
-    if not used:
+    """The launched app, with its companion name when the launch has one."""
+    if not uses_bottom_screen(state, package):
         return None
-    export = next(app_exports(home, shown, data_home=data_home), None) if shown else None
+    export = next(app_exports(home, package, data_home=data_home), None) if package else None
     if export is None:
         return LoadingTarget("Waydroid", None, None)
+    companion = state["companions"].get(package) if StateStore.second_screen_enabled(state, package) else None
+    companion_export = next(app_exports(home, companion, data_home=data_home), None) if companion else None
     icon = None
-    cached = IconCache(home).get(shown, source_digest(export.icon))
+    cached = IconCache(home).get(package, source_digest(export.icon))
     if cached:
         icon = base64.b64decode(cached.partition(",")[2])
     else:
@@ -54,7 +50,7 @@ def load_target(home: Path, data_home: Path, state: dict, package: str | None) -
             icon = Path(export.icon).read_bytes()
         except OSError:
             pass
-    return LoadingTarget(export.name, shown, icon)
+    return LoadingTarget(export.name, package, icon, companion_export.name if companion_export else None)
 
 
 def language(home: Path) -> str:

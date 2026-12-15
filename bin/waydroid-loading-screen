@@ -108,19 +108,27 @@ def main() -> int:
         font = BANNER_FONT * unit
         title = text(context, target.name, font, True, (BANNER_WIDTH - BANNER_ICON - BANNER_GAP - 136) * unit, lines=2)
         title_width, title_height = title.get_pixel_size()
+        # The companion name sits below the title as secondary information.
+        extra = text(context, target.companion, font * 0.5, False, (BANNER_WIDTH - BANNER_ICON - BANNER_GAP - 136) * unit) if target.companion else None
+        extra_width, extra_height = extra.get_pixel_size() if extra else (0, 0)
+        text_height = title_height + (extra_height + font * 0.1 if extra else 0)
+        text_width = max(title_width, extra_width)
         spinner = font * 0.8
         status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
         status_width, status_height = status.get_pixel_size()
         # The icon and name are centered on the screen, with the spinner and status centered in the space below.
         icon_height = visible[3] - visible[1]
-        row_height = max(icon_height, title_height)
+        row_height = max(icon_height, text_height)
         progress = max(spinner, status_height)
         top = (height - row_height) / 2
         icon_width = visible[2] - visible[0]
-        left = (width - (icon_width + gap + title_width)) / 2
+        left = (width - (icon_width + gap + text_width)) / 2
         context.set_source_surface(icon_surface, left - visible[0], top + (row_height - icon_height) / 2 - visible[1])
         context.paint()
-        show(context, title, left + icon_width + gap, top + (row_height - title_height) / 2, shadow=font * 0.06)
+        text_top = top + (row_height - text_height) / 2
+        show(context, title, left + icon_width + gap, text_top, shadow=font * 0.06)
+        if extra:
+            show(context, extra, left + icon_width + gap, text_top + title_height + font * 0.1, alpha=0.75)
         y = (top + row_height + height - progress) / 2
         elapsed = (GLib.get_monotonic_time() - state["start"]) / 1e6
         angle = elapsed * 2 * math.pi / SPINNER_SWEEP
