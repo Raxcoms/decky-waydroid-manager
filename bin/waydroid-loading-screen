@@ -108,16 +108,15 @@ def main() -> int:
         spinner = font * 0.8
         status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
         status_width, status_height = status.get_pixel_size()
-        # The icon and name share one centered row, with the spinner and status in line below.
+        # The icon and name are centered on the screen, with the spinner and status centered in the space below.
         row_height = max(side, title_height)
-        space = font * 0.6
         progress = max(spinner, status_height)
-        top = (height - (row_height + space + progress)) / 2
+        top = (height - row_height) / 2
         left = (width - (side + gap + title_width)) / 2
         context.set_source_surface(icon_surface, left + (side - fitted[0]) / 2, top + (row_height - fitted[1]) / 2)
         context.paint()
         show(context, title, left + side + gap, top + (row_height - title_height) / 2, shadow=font * 0.06)
-        y = top + row_height + space
+        y = (top + row_height + height - progress) / 2
         elapsed = (GLib.get_monotonic_time() - state["start"]) / 1e6
         angle = elapsed * 2 * math.pi / SPINNER_SWEEP
         progress_left = (width - (spinner + font * 0.3 + status_width)) / 2
