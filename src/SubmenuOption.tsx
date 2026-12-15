@@ -17,9 +17,10 @@ export function AppIcon({ src }: { src: string }) {
   return <img src={src} alt="" width={24} height={24} style={{ objectFit: "contain" }} />;
 }
 
-export function IconLabel({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+export function IconLabel({ icon, trailing, children }: { icon: ReactNode; trailing?: boolean; children: ReactNode }) {
   return <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-    {icon}
+    {!trailing && icon}
     <span>{children}</span>
+    {trailing && icon}
   </span>;
 }
