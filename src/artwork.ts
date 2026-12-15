@@ -5,7 +5,7 @@ import { currentSteamAccount, liveShortcutIds } from "./library";
 import { t } from "./i18n";
 
 const artworkVersion = 8;
-export const fallbackIcon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="white"/><g transform="translate(50 52) scale(.62) translate(-50 -40.5)" fill="none" stroke="#1f2933" stroke-width="8" stroke-linecap="round"><path d="M15 65a35 35 0 0 1 70 0Z M28 28l-8-12 M72 28l8-12"/><circle cx="35" cy="48" r="2"/><circle cx="65" cy="48" r="2"/></g></svg>');
+export const fallbackIcon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="white"/><g transform="translate(50 50) scale(.95) translate(-50 -47)" fill="none" stroke="#1f2933" stroke-width="6.5" stroke-linecap="round"><path d="M15 65a35 35 0 0 1 70 0Z M28 28l-8-12 M72 28l8-12"/><circle cx="35" cy="48" r="2"/><circle cx="65" cy="48" r="2"/></g></svg>');
 const refreshers = new Set<() => void>();
 const addedShortcuts = new Map<number, Map<number, Pick<Shortcut, "key" | "name">>>();
 
