@@ -9,7 +9,7 @@ import signal
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
-from waydroid_manager.loading import LOGO, banner_background, icon_background, label, load_target
+from waydroid_manager.loading import LOGO, banner_background, icon_background, label, language, load_target
 from waydroid_manager.second_screen import discover_external_display
 from waydroid_manager.state import StateStore
 
@@ -57,7 +57,7 @@ def main() -> int:
         handle.render_cairo(context)
         icon = Image.frombuffer("RGBA", (512, 512), bytes(surface.get_data()), "raw", "BGRA", 0, 1)
     top, _ = icon_background(icon)
-    language = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "en")[:2]
+    text_language = language(home)
     state = {"stage": "starting", "start": GLib.get_monotonic_time(), "size": None, "background": None, "icon": None}
 
     def to_surface(image):
@@ -106,7 +106,7 @@ def main() -> int:
         spinner = font * 0.8
         row = spinner + font * 0.45
         block = title_height + row
-        status = text(context, label(language, state["stage"], target.name), font * 0.5, False, width)
+        status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
         status_width = status.get_pixel_size()[0]
         text_width = max(title_width, spinner + font * 0.3 + status_width)
         left = (width - side - gap - text_width) / 2 - 24 * unit

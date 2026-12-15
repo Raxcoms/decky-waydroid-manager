@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 import base64
 import io
+import os
 from pathlib import Path
+import re
 
 from .apps import app_exports
 from .icon_cache import IconCache, source_digest
@@ -53,6 +55,17 @@ def load_target(home: Path, data_home: Path, state: dict, package: str | None) -
         except OSError:
             pass
     return LoadingTarget(export.name, shown, icon)
+
+
+def language(home: Path) -> str:
+    """Steam's interface language, which the plugin UI follows, or the host locale."""
+    try:
+        match = re.search(r'"language"\s+"([a-z]+)"', (home / ".steam/registry.vdf").read_text(errors="replace"))
+    except OSError:
+        match = None
+    if match:
+        return "pt" if match[1] in ("brazilian", "portuguese") else "en"
+    return (os.environ.get("LC_ALL") or os.environ.get("LANG") or "en")[:2]
 
 
 def label(language: str, stage: str, name: str) -> str:

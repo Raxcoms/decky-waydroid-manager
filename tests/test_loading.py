@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
-from waydroid_manager.loading import bottom_package, label, load_target
+from waydroid_manager.loading import bottom_package, label, language, load_target
 from waydroid_manager.state import StateStore
 
 
@@ -50,6 +50,16 @@ class LoadingTests(unittest.TestCase):
             self.assertIsNone(load_target(home, home / ".local/share", state(), "app"))
             fallback = load_target(home, home / ".local/share", state(dual=True), "app")
             self.assertEqual((fallback.name, fallback.package, fallback.icon), ("Waydroid", None, None))
+
+    def test_language_follows_steam(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / ".steam").mkdir()
+            registry = home / ".steam/registry.vdf"
+            registry.write_text('"Registry"\n{\n\t"language"\t\t"brazilian"\n}\n')
+            self.assertEqual(language(home), "pt")
+            registry.write_text('"language"\t\t"english"')
+            self.assertEqual(language(home), "en")
 
     def test_labels_follow_the_language(self):
         self.assertEqual(label("pt_BR", "opening", "App"), "Abrindo App")
