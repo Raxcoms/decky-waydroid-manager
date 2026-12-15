@@ -7,7 +7,7 @@ type LifetimeClient = {
   GameSessions?: { RegisterForAppLifetimeNotifications?(callback: (event: LifetimeEvent) => void): Subscription };
 };
 
-const CHECK_ATTEMPTS = 20;
+const CHECK_ATTEMPTS = 120;
 const CHECK_INTERVAL_MS = 500;
 const HOME_PATH = "/library/home";
 
