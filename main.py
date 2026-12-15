@@ -22,7 +22,7 @@ from waydroid_manager.icon_cache import IconCache, source_digest
 from waydroid_manager.proc import clean_env, process_identity, steam_session, steam_wayland_socket
 from waydroid_manager.artwork import ARTWORK_TYPES, ARTWORK_VERSION, artwork_attached, artwork_filename, artwork_updates, prune_artwork
 from waydroid_manager.metrics import GpuMetrics
-from waydroid_manager.packages import apk_members, stage_apks, install_apks, check_result
+from waydroid_manager.packages import apk_members, stage_apks, install_apks, check_result, is_abi_failure
 from waydroid_manager.verification import InstallCancelled, InstallVerification, commit_install
 from waydroid_manager.steam import known_accounts, read_shortcuts, shortcuts_path, shortcut_key, shortcut_owners
 from waydroid_manager.host import default_launch_options, updated_launch_options
@@ -937,6 +937,10 @@ class Plugin:
                     self._removable_packages()
         except zipfile.BadZipFile as error:
             raise RuntimeError("INVALID_PACKAGE_ARCHIVE") from error
+        except RuntimeError as error:
+            if is_abi_failure(error):
+                raise RuntimeError("PACKAGE_UNSUPPORTED_ABI") from error
+            raise
 
     async def install_package(self, value: str) -> bool:
         async with self._package_lock:

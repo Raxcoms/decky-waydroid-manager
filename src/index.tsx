@@ -69,7 +69,7 @@ function reportError(error: unknown, setMessage?: (message: string | null) => vo
     WAYDROID_LAUNCH_STARTING: "androidLaunchStarting",
     WAYDROID_LAUNCH_ACTIVE: "androidLaunchActive",
     WAYDROID_CLEANUP_FAILED: "packageCleanupFailed",
-    XAPK_TOO_MANY_APKS: "xapkTooManyApks", PACKAGE_NO_SPACE: "packageNoSpace",
+    XAPK_TOO_MANY_APKS: "xapkTooManyApks", PACKAGE_NO_SPACE: "packageNoSpace", PACKAGE_UNSUPPORTED_ABI: "packageUnsupportedAbi",
     IMAGE_APP_EXPORT_TIMEOUT: "imageAppExportTimeout",
     STEAM_SHORTCUT_CLEANUP_PENDING: "steamCleanupPending",
   };

@@ -10,7 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
-from waydroid_manager.packages import apk_members, stage_apks, install_apks
+from waydroid_manager.packages import apk_members, stage_apks, install_apks, is_abi_failure
 
 
 class PackageSessionTests(unittest.TestCase):
@@ -57,6 +57,14 @@ class PackageSessionTests(unittest.TestCase):
                 with (root / "base.apk").open("rb") as source, self.assertRaises((RuntimeError, subprocess.TimeoutExpired)):
                     install_apks(run, {"base.apk": source})
                 self.assertEqual(commands[-1], ["install-abandon", "42"])
+
+
+class AbiFailureTests(unittest.TestCase):
+    def test_only_native_library_mismatches_are_abi_failures(self):
+        self.assertTrue(is_abi_failure("Failure [INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113]"))
+        self.assertTrue(is_abi_failure(RuntimeError("Failed to extract native libraries, res=-113")))
+        self.assertFalse(is_abi_failure("Failure [INSTALL_FAILED_INVALID_APK]"))
+        self.assertFalse(is_abi_failure(""))
 
 
 class PackageArchiveTests(unittest.TestCase):
