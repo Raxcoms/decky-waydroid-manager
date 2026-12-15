@@ -427,7 +427,7 @@ function Content() {
           <MenuItem onSelected={status.waydroidShortcutId
             ? run(removeWaydroidShortcut, async () => {}, setMessage, [t("waydroid"), t("removedFromSteam")])
             : run(addWaydroid, async () => {}, setMessage)}>
-            {status.waydroidShortcutId ? t("removeWaydroidShortcut") : t("addWaydroid")}
+            {status.waydroidShortcutId ? t("removeFromSteam") : t("addToSteam")}
           </MenuItem>
           <LaunchModeMenu mode={status.launchMode} available={status.secondScreenAvailable}
             onSelect={(mode) => changeSetting(async () => {
