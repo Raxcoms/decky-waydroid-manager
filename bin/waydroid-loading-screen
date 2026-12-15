@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 from waydroid_manager.loading import LOGO, banner_background, icon_background, label, language, load_target
+from waydroid_manager.proc import process_identity
 from waydroid_manager.second_screen import discover_external_display
 from waydroid_manager.state import StateStore
 
@@ -24,6 +25,7 @@ def parse():
     parser.add_argument("--package", default="")
     parser.add_argument("--primary", required=True, help="Steam's Wayland socket, never used for this screen")
     parser.add_argument("--status", type=Path, required=True)
+    parser.add_argument("--owner", type=int, required=True, help="Launch process whose end closes the screen")
     return parser.parse_args()
 
 
@@ -104,21 +106,20 @@ def main() -> int:
         title = text(context, target.name, font, True, (BANNER_WIDTH - BANNER_ICON - BANNER_GAP - 136) * unit, lines=2)
         title_width, title_height = title.get_pixel_size()
         spinner = font * 0.8
-        row = spinner + font * 0.45
-        block = title_height + row
         status = text(context, label(text_language, state["stage"], target.name), font * 0.5, False, width)
-        status_width = status.get_pixel_size()[0]
-        text_width = max(title_width, spinner + font * 0.3 + status_width)
-        left = (width - side - gap - text_width) / 2 - 24 * unit
-        top = (height - block) / 2
-        context.set_source_surface(icon_surface, left + (side - fitted[0]) / 2, (height - fitted[1]) / 2)
+        status_width, status_height = status.get_pixel_size()
+        # The icon and name share one centered row, with the spinner and status stacked below.
+        row_height = max(side, title_height)
+        space = font * 0.6
+        top = (height - (row_height + space + spinner + space * 0.5 + status_height)) / 2
+        left = (width - (side + gap + title_width)) / 2
+        context.set_source_surface(icon_surface, left + (side - fitted[0]) / 2, top + (row_height - fitted[1]) / 2)
         context.paint()
-        x = left + side + gap
-        show(context, title, x, top, shadow=font * 0.06)
-        y = top + title_height + font * 0.45
+        show(context, title, left + side + gap, top + (row_height - title_height) / 2, shadow=font * 0.06)
+        y = top + row_height + space
         elapsed = (GLib.get_monotonic_time() - state["start"]) / 1e6
         angle = elapsed * 2 * math.pi / SPINNER_SWEEP
-        cx, cy, radius = x + spinner / 2, y + spinner / 2, spinner / 2 - font * 0.05
+        cx, cy, radius = width / 2, y + spinner / 2, spinner / 2 - font * 0.05
         context.new_path()
         context.set_line_width(font * 0.1)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -129,7 +130,7 @@ def main() -> int:
         context.new_path()
         context.arc(cx, cy, radius, angle, angle + math.pi * 0.7)
         context.stroke()
-        show(context, status, x + spinner + font * 0.3, y + (spinner - status.get_pixel_size()[1]) / 2, alpha=0.75)
+        show(context, status, (width - status_width) / 2, y + spinner + space * 0.5, alpha=0.75)
         return False
 
     window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -143,7 +144,12 @@ def main() -> int:
     window.set_default_size(geometry.width, geometry.height)
     window.connect("destroy", Gtk.main_quit)
 
+    owner = process_identity(args.owner)
+
     def poll():
+        if owner is None or process_identity(args.owner) != owner:
+            Gtk.main_quit()
+            return False
         try:
             stage = args.status.read_text().strip()
         except OSError:
