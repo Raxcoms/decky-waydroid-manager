@@ -159,6 +159,8 @@ class Plugin:
             "--unit=waydroid-manager-input-sync",
             str(self._input_sync()), str(launch.process[0]), launch.process[1], str(launch.display),
         ])
+        if self._input_paused:
+            self._signal_input_sync()
 
     async def _prepare_launch(self, launch: Launch) -> None:
         self._runtime_updates.notify()
@@ -166,6 +168,22 @@ class Plugin:
             await asyncio.to_thread(self._start_input_sync, self._control.host or launch)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             decky.logger.warning("Waydroid controller bridge unavailable: %s", error)
+
+    def _signal_input_sync(self) -> None:
+        subprocess.run(
+            ["systemctl", "kill", "--kill-whom=main", f"--signal={'SIGUSR1' if self._input_paused else 'SIGUSR2'}",
+             self.INPUT_SYNC_UNIT],
+            env=clean_env(), timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+    async def set_input_paused(self, paused: bool) -> None:
+        if type(paused) is not bool:
+            raise RuntimeError("Invalid input state")
+        self._input_paused = paused
+        await asyncio.to_thread(self._signal_input_sync)
 
     def _stop_input_sync(self) -> None:
         subprocess.run(
@@ -1110,6 +1128,7 @@ class Plugin:
         self._metrics_error = None
         self._runtime_lock = asyncio.Lock()
         self._desired_fps = None
+        self._input_paused = False
         self._runtime_updates = RuntimeUpdates(self._sync_runtime,
             lambda: bool(self._control and self._control.launch and self._control.release_task is None))
         self._package_lock = asyncio.Lock()

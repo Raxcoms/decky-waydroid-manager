@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactElement, type Ref } from "react";
 import { t } from "./i18n";
 import { watchRuntime } from "./runtime";
+import { watchInputFocus } from "./inputFocus";
 import { watchShortcutArtwork } from "./artwork";
 import { operationError } from "./errors";
 import { currentSteamAccount, liveShortcutIds } from "./library";
@@ -593,6 +594,7 @@ function Content() {
 
 export default definePlugin(() => {
   const stopRuntime = watchRuntime();
+  const stopInputFocus = watchInputFocus();
   const stopAutoShortcuts = watchAutoShortcuts();
   const stopArtwork = watchShortcutArtwork();
   return {
@@ -602,6 +604,7 @@ export default definePlugin(() => {
     icon: <AndroidRobotIcon />,
     onDismount: () => {
       stopRuntime();
+      stopInputFocus();
       stopAutoShortcuts();
       stopArtwork();
     },
