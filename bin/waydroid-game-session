@@ -33,6 +33,7 @@ trap cleanup_session EXIT
 trap 'exit 1' HUP INT TERM
 
 if [ "$lease_owner" = 1 ]; then
+  timeout 70 "$service_helper" --wait-idle || true
   status=$(timeout 5 waydroid status)
   if ! grep -qE '^Session:[[:space:]]*STOPPED$' <<<"$status"; then
     echo "Close the running Waydroid session before launching this shortcut." >&2

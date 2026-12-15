@@ -34,6 +34,7 @@ from waydroid_manager.legacy_overlay import LegacyOverlayRecovery
 from waydroid_manager.legacy_session import LegacySessionRecovery
 from waydroid_manager.session import LaunchSession, SessionServices
 from waydroid_manager.state import StateStore
+from waydroid_manager.android_session import start_session_unit, unit_state_command, wait_until_idle
 from waydroid_manager.async_work import complete_thread
 from waydroid_manager.display_payload import inspect_vendor
 from waydroid_manager.display_resources import prepare_payload
@@ -842,23 +843,20 @@ class Plugin:
             raise RuntimeError("WAYDROID_START_FAILED")
         user_command = self._user_command(user, uid, home)
         unit = f"waydroid-manager-package-{uuid.uuid4().hex}"
-        unit_status = [*user_command, "systemctl", "--user", "show", unit, "--property=ActiveState", "--value"]
+        unit_status = unit_state_command(user_command, unit)
         service_was_active = self._service_running()
         completed = False
         try:
             progress("starting")
+            wait_until_idle(self._run)
             self._run(["systemctl", "start", SERVICE])
             for attempt in range(SESSION_START_ATTEMPTS):
                 if attempt:
                     unit = f"waydroid-manager-package-{uuid.uuid4().hex}"
-                    unit_status = [*user_command, "systemctl", "--user", "show", unit, "--property=ActiveState", "--value"]
+                    unit_status = unit_state_command(user_command, unit)
                 started = time.monotonic()
                 # Session start keeps Android hidden until an app or the full UI is requested.
-                self._run([
-                    *user_command, "systemd-run", "--user", "--collect", "--quiet",
-                    f"--unit={unit}", "--property=KillMode=control-group", "--property=TimeoutStopSec=45s",
-                    "env", f"WAYLAND_DISPLAY={wayland}", "waydroid", "session", "start",
-                ])
+                start_session_unit(self._run, user_command, unit, wayland)
                 try:
                     self._wait_for_android(progress, unit_status, verify=verify)
                     break
