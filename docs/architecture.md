@@ -22,6 +22,7 @@ flowchart LR
 | Game Mode runtime | Launch lifetime, Wayland transport, controller, and metrics | [`bin/`](../bin), [runtime modules](../py_modules/waydroid_manager) |
 | Launch configuration | Build temporary configuration contents without changing installed files | [Session settings](../py_modules/waydroid_manager/session_settings.py) |
 | Runtime overlays | Own temporary mounts, manifests and crash cleanup | [Runtime display lease](../py_modules/waydroid_manager/runtime_display.py) |
+| Codec manifest | Hide the OMX codec HAL that the image declares but does not ship, so Android storage and Google sign-in start | [Codec manifest](../py_modules/waydroid_manager/codec_manifest.py) |
 | Upgrade recovery | Restore transactions left by older plugin versions | [Overlay recovery](../py_modules/waydroid_manager/legacy_overlay.py), [session recovery](../py_modules/waydroid_manager/legacy_session.py) |
 | Image preparation | Validate effective image interfaces and build matching resource overlays | [Payload validation](../py_modules/waydroid_manager/display_payload.py), [resource preparation](../py_modules/waydroid_manager/display_resources.py) |
 | Frame limits | Select display cadence and own temporary app policies | [Display modes](../py_modules/waydroid_manager/display_frame_limit.py), [app policies](../py_modules/waydroid_manager/frame_limit.py) |
