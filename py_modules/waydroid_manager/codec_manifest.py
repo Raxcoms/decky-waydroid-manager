@@ -1,5 +1,6 @@
 """Stop Android from waiting forever for an OMX codec service the image does not ship."""
 
+import configparser
 import logging
 from pathlib import Path
 import subprocess
@@ -34,6 +35,6 @@ def codec_files(config: Path, directory: Path, run) -> dict[str, Path]:
         target = directory / "manifest.xml"
         target.write_bytes(patched)
         return {MANIFEST: target}
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, RuntimeError, configparser.Error, subprocess.SubprocessError) as error:
         logging.getLogger(__name__).warning("Codec manifest fix unavailable: %s", error)
         return {}

@@ -58,6 +58,11 @@ class CodecManifestTests(unittest.TestCase):
         with self.assertLogs("waydroid_manager.codec_manifest", "WARNING"):
             self.assertEqual(self.files(manifest="not xml"), {})
 
+    def test_missing_waydroid_config_does_not_block_launch(self):
+        (self.config / "waydroid.cfg").unlink()
+        with self.assertLogs("waydroid_manager.codec_manifest", "WARNING"):
+            self.assertEqual(self.files(), {})
+
     def write(self, content):
         path = self.root / "manifest.xml"
         path.write_text(content)
