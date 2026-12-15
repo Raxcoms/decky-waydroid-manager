@@ -2,7 +2,7 @@ import { MenuGroup } from "@decky/ui";
 import { useState } from "react";
 import { type AndroidApp } from "./backend";
 import { t } from "./i18n";
-import { SubmenuOption } from "./SubmenuOption";
+import { AppIcon, IconLabel, SubmenuOption } from "./SubmenuOption";
 
 type Props = {
   app: AndroidApp;
@@ -20,11 +20,14 @@ export function CompanionMenu({ app, apps, onSelect }: Props) {
     setCurrent(packageName);
     if (!await onSelect(packageName)) setCurrent(previous);
   };
-  const name = apps.find((candidate) => candidate.package === current)?.name ?? t("defaultCompanion");
-  return <MenuGroup label={`${t("companionApp")}: ${name}`}>
+  const selected = apps.find((candidate) => candidate.package === current);
+  const text = `${t("companionApp")}: ${selected?.name ?? t("defaultCompanion")}`;
+  // Steam renders the label as it is, so it can carry the icon although it is typed as a string.
+  const label = (selected?.icon ? <IconLabel icon={<AppIcon src={selected.icon} />}>{text}</IconLabel> : text) as unknown as string;
+  return <MenuGroup label={label}>
     <SubmenuOption selected={current === null} onSelect={() => void select(null)}>{t("defaultCompanion")}</SubmenuOption>
     {apps.filter((candidate) => candidate.package !== app.package).map((candidate) => (
-      <SubmenuOption key={candidate.package} icon={candidate.icon} selected={candidate.package === current} onSelect={() => void select(candidate.package)}>
+      <SubmenuOption key={candidate.package} icon={candidate.icon ? <AppIcon src={candidate.icon} /> : undefined} selected={candidate.package === current} onSelect={() => void select(candidate.package)}>
         {candidate.name}
       </SubmenuOption>
     ))}

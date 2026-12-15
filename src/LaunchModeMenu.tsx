@@ -2,7 +2,8 @@ import { MenuGroup } from "@decky/ui";
 import { useState, type ReactNode } from "react";
 import { type LaunchMode } from "./backend";
 import { t } from "./i18n";
-import { SubmenuOption } from "./SubmenuOption";
+import { IconLabel, SubmenuOption } from "./SubmenuOption";
+import { ScreenIcon } from "./ScreenIcon";
 
 const MODES: LaunchMode[] = ["top", "bottom", "dual"];
 const labels = { top: "launchModeTop", bottom: "launchModeBottom", dual: "launchModeDual" } as const;
@@ -26,10 +27,12 @@ export function LaunchModeMenu({ mode, available, onSelect, children }: Props) {
     setCurrent(option);
     if (!await onSelect(option)) setCurrent(previous);
   };
+  // Steam renders the label as it is, so it can carry the icon although it is typed as a string.
+  const label = (<IconLabel icon={<ScreenIcon mode={current} />}>{`${t("launchMode")}: ${t(labels[current])}`}</IconLabel>) as unknown as string;
   return <>
-    <MenuGroup label={`${t("launchMode")}: ${t(labels[current])}`}>
+    <MenuGroup label={label}>
       {MODES.map((option) => (
-        <SubmenuOption key={option} selected={option === current} onSelect={() => void select(option)}>{t(labels[option])}</SubmenuOption>
+        <SubmenuOption key={option} selected={option === current} icon={<ScreenIcon mode={option} />} onSelect={() => void select(option)}>{t(labels[option])}</SubmenuOption>
       ))}
     </MenuGroup>
     {children?.(current)}
