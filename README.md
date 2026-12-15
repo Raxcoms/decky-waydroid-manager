@@ -12,8 +12,10 @@ For setup requirements, Android packages, or help with launch settings, see the 
 
 ## What you can do
 
-- Enable a second Android screen for individual app shortcuts or the Waydroid shortcut on compatible hosts.
-- Link a companion app to open on the second screen while focus stays on the primary app.
+- Choose a launch mode for each app or the Waydroid shortcut: top screen, bottom screen, or dual screen on compatible hosts.
+- Link a companion app to open on the second screen in dual screen mode while focus stays on the primary app.
+- See a loading screen with the app's name and icon on the bottom screen while Android starts.
+- Keep Steam panels from sending controller input into Android.
 - Change Steam's frame limit live, including arbitrary whole-number caps. Each screen respects its own refresh-rate ceiling.
 - Access **Host > Home** and mounted external drives through Android's file picker, with read/write access to their contents.
 - Generate Steam artwork from the app's actual launcher icon and scale Android's interface with the launch resolution.
@@ -22,7 +24,7 @@ Second-screen preparation runs locally with tools included in the plugin. It nee
 
 ## Compatibility
 
-The current native display profile supports Android 13 / VNDK 33 / ARM64. The plugin checks the installed interfaces before using it; Android version alone does not establish compatibility. Second-screen actions appear only when the host exposes a secondary Wayland output.
+The current native display profile supports Android 13 / VNDK 33 / ARM64. The plugin checks the installed interfaces before using it; Android version alone does not establish compatibility. The bottom and dual screen launch modes appear only when the host exposes a secondary Wayland output.
 
 Multiple independent shortcuts share one Android desktop and Steam window identity. Independent presentation ownership is not supported yet. See [second-screen support](docs/dual-screen-investigation.md) and [frame limits](docs/features.md#frame-limits) for details and fallback behavior.
 

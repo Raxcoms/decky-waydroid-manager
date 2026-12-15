@@ -38,7 +38,7 @@ Continue with the [user guide](features.md) to install Android apps or adjust ho
 
 On a supported host, open an app's menu and set **Launch mode** to **Dual screen**. To configure only the Waydroid shortcut, use **Waydroid > Launch mode**.
 
-The first-enable progress dialog reads the installed Android framework and System UI, then builds and caches matching resource overlays locally. No native build environment or dependency download is needed on the device. Close running Android shortcuts and relaunch after confirming the restart notice.
+The first time you pick a bottom or dual screen mode, the progress dialog reads the installed Android framework and System UI, then builds and caches matching resource overlays locally. No native build environment or dependency download is needed on the device. Close running Android shortcuts and relaunch after confirming the restart notice.
 
 Image or resource updates can require preparation again. An unsupported native interface needs a matching tested build profile; changing the preference cannot make an incompatible image supported. See the [second-screen guide](dual-screen-investigation.md).
 

@@ -20,6 +20,8 @@ The plugin generates matching portrait, landscape, and header artwork from the A
 | Uninstall a downloaded app | Select the app, choose **Uninstall**, and confirm. This also removes its Steam shortcut. |
 | Respond to an Android verification prompt | Choose **Cancel** or **Install anyway**. The decision applies only to that install. |
 
+An app that only includes 32-bit code cannot run on a device without 32-bit support. The install then explains this and suggests a 64-bit (arm64) version. Devices with 32-bit support install such apps as usual.
+
 The progress dialog follows the operation while Android starts in the background if needed. Per-install verification approval is supported on the tested Android 13 GAPPS image.
 
 During the install commit, Android input is temporarily blocked so a controller press cannot also dismiss a hidden Android warning. The previous input state returns when the install finishes or is cancelled. Background app updates do not block approval for your chosen package.
@@ -33,6 +35,7 @@ started outside the plugin before launching through Steam.
 
 - Set the resolution in Steam's shortcut properties before launching. Android receives the selected display size when Steam exposes a single active game output. With an ambiguous multi-output layout, Android keeps the size reported by Gamescope. An in-game resolution setting still controls how the game renders.
 - Adjust the frame cap in Steam's Quick Access performance settings. See [frame limits](#frame-limits) for compatibility and display behavior.
+- Controller input to Android pauses while a Steam panel, such as the Quick Access menu, has focus. Touch keeps working.
 - Use Steam Input and direct touch where supported by your Game Mode session. On some Gamescope builds, mouse mode can deliver pointer input with no visible cursor.
 - Use Steam's performance overlay to monitor the launch. GPU usage requires a compatible driver and MangoHud.
 
@@ -40,9 +43,9 @@ started outside the plugin before launching through Steam.
 
 With a compatible Android 13 composer build, Steam's frame limit controls Android's display cadence while the shortcut is running. Whole-number caps such as 14, 27 and 47 FPS do not need to divide the screen's native refresh rate. Changing the cap also covers Android's launcher, navigation and notification shade.
 
-Compatible plugin launches apply the native extension even with second-screen support disabled. Second-screen resource preparation is not required just to use the improved limiter. The display cap is set before launch, and the app's Android frame-rate policy is refreshed after its activity starts. A saved 120 FPS setting therefore does not need a slider toggle after starting an app.
+Compatible plugin launches apply the native extension even in the top screen launch mode. Dual screen resource preparation is not required just to use the improved limiter. The display cap is set before launch, and the app's Android frame-rate policy is refreshed after its activity starts. A saved 120 FPS setting therefore does not need a slider toggle after starting an app.
 
-The limiter works with second-screen support enabled or disabled. Each screen stays within its own native refresh rate. For a device with a 120 Hz primary screen and a 60 Hz second screen:
+The limiter works in every launch mode. Each screen stays within its own native refresh rate. For a device with a 120 Hz primary screen and a 60 Hz second screen:
 
 | Steam cap | Primary cap | Second-screen cap |
 | --- | --- | --- |
@@ -64,7 +67,7 @@ Compatible images scale Android's interface with the launch resolution, using th
 
 Generated covers, banners and heroes use twice Steam's standard image dimensions. They use a stronger color gradient over a softened app-icon background, and the hero icon is centered.
 
-When Android is running, the plugin requests a 512-pixel version of the icon from the app's actual launcher activity, including aliases and adaptive icons. It caches that icon for offline artwork generation. Existing exported icons remain the fallback. Only untouched plugin-generated artwork is refreshed; custom artwork is preserved.
+When Android is running, the plugin requests a 512-pixel version of the icon from the app's actual launcher activity, including aliases and adaptive icons. It caches that icon for offline artwork generation. After you install an app, the plugin exports its icon before Android closes, and holds the artwork for a new app until its icon is ready. Existing exported icons remain the fallback. Only untouched plugin-generated artwork is refreshed; custom artwork is preserved.
 
 ## Choose a launch mode
 
@@ -166,5 +169,5 @@ Use **Start**, **Restart**, or **Stop** under **Waydroid Service** to manage the
 
 - First-launch permission and legacy permission-review screens stay within the app shortcut. Android's system handler is resolved from the installed image; permissions are never approved automatically. If a shortcut still closes, check the plugin journal for the Android activity-start result.
 - If an installation asks for verification, approve or cancel that individual install in Decky. Approval does not disable Play Protect globally.
-- If a second screen is unavailable, check that the host exposes its secondary output and that the image passed preparation. An enabled app keeps its disable action when the output disappears.
+- If the bottom or dual screen launch modes are missing, check that the host exposes its secondary output and that the image passed preparation. A shortcut already using one of them keeps its option when the output disappears.
 - After changing a launch mode or companion, close existing Android shortcuts and launch again. An image update can invalidate preparation caches.
