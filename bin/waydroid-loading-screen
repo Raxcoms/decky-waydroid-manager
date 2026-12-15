@@ -162,13 +162,13 @@ def main() -> int:
         except OSError:
             stage = ""
         if stage in ("opening", "done"):
-            # Keep covering the screen until Android draws a frame after the app launch started.
+            # Keep covering the screen until the app launch finished and Android drew a frame since it started.
             try:
                 state["opened"] = state.get("opened") or args.status.stat().st_mtime
                 drawn = shown.stat().st_mtime > state["opened"]
             except OSError:
                 drawn = False
-            if drawn:
+            if drawn and stage == "done":
                 Gtk.main_quit()
                 return False
         state["stage"] = stage or state["stage"]
