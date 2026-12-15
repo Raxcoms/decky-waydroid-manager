@@ -36,7 +36,7 @@ Continue with the [user guide](features.md) to install Android apps or adjust ho
 
 ## Prepare a second screen
 
-On a supported host, open an app's menu and set **Launch mode** to **Dual screen**. To configure only the Waydroid shortcut, use **Waydroid actions > Launch mode**.
+On a supported host, open an app's menu and set **Launch mode** to **Dual screen**. To configure only the Waydroid shortcut, use **Waydroid > Launch mode**.
 
 The first-enable progress dialog reads the installed Android framework and System UI, then builds and caches matching resource overlays locally. No native build environment or dependency download is needed on the device. Close running Android shortcuts and relaunch after confirming the restart notice.
 
@@ -46,4 +46,4 @@ Image or resource updates can require preparation again. An unsupported native i
 
 Close running Android shortcuts before replacing the plugin ZIP. Existing apps, data and preferences are retained. Resource caches are checked against the current image and recipe before reuse.
 
-To remove Android and its data, use **Waydroid actions > Uninstall Waydroid**. Removing only the Decky plugin does not uninstall Android. A separate runtime guard restores temporary mounts if the backend disappears, so second-screen preferences do not permanently change ordinary Waydroid launches.
+To remove Android and its data, use **Uninstall Waydroid** below the **Waydroid** row. Removing only the Decky plugin does not uninstall Android. A separate runtime guard restores temporary mounts if the backend disappears, so second-screen preferences do not permanently change ordinary Waydroid launches.

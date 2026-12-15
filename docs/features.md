@@ -81,7 +81,7 @@ that shows the current mode. Open it and pick one of three modes:
 Selecting a mode only applies it and returns you to the menu. The bottom and dual
 modes appear when the host advertises a secondary Wayland output. A shortcut
 already using one of them keeps its option if that output becomes unavailable.
-The setting in **Waydroid actions** applies only to the Waydroid shortcut.
+The setting in the **Waydroid** menu applies only to the Waydroid shortcut.
 
 Changes apply on the next launch, after closing running Android shortcuts. Running
 shortcuts must all use the same bottom-screen setting.
@@ -160,7 +160,7 @@ not change your host files' ownership or permissions.
 
 ## Manage Waydroid
 
-Use **Start**, **Restart**, or **Stop** under **Waydroid Service** to manage the container service. To delete Waydroid, its Android apps and data, and the associated Steam shortcuts, select **Waydroid actions > Uninstall Waydroid**.
+Use **Start**, **Restart**, or **Stop** under **Waydroid Service** to manage the container service. To delete Waydroid, its Android apps and data, and the associated Steam shortcuts, select **Uninstall Waydroid** below the **Waydroid** row.
 
 ## Troubleshooting
 

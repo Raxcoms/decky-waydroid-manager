@@ -434,11 +434,6 @@ function Content() {
               await setLaunchModeContainer(mode);
               setStatus((current) => current ? { ...current, launchMode: mode } : current);
             }, setMessage, mode !== "top" ? t("displayPreparing") : undefined)} />
-          <MenuItem onSelected={() => openModal(<ImageOperationModal
-            operation="remove"
-            perform={removeWaydroid}
-            onError={(error) => reportError(error, setMessage)}
-          />)}>{t("removeWaydroidButton")}</MenuItem>
         </AppMenu>,
       );
     } catch (error) {
@@ -477,12 +472,20 @@ function Content() {
         {status?.initialized && (
           <>
             <PanelSectionRow>
+              <Field label={t("waydroid")} icon={<AndroidRobotIcon />} padding="standard" bottomSeparator="none"
+                focusable highlightOnFocus onActivate={openWaydroidMenu} />
+            </PanelSectionRow>
+            <PanelSectionRow>
               <ButtonItem
                 layout="below"
                 bottomSeparator="none"
-                onClick={openWaydroidMenu}
+                onClick={() => openModal(<ImageOperationModal
+                  operation="remove"
+                  perform={removeWaydroid}
+                  onError={(error) => reportError(error, setMessage)}
+                />)}
               >
-                {t("waydroidActions")}
+                {t("removeWaydroidButton")}
               </ButtonItem>
             </PanelSectionRow>
           </>

@@ -10,8 +10,8 @@ switcher on the primary screen, using Android's native app-switch key.
 
 ## Enable or disable
 
-1. Open an Android app's menu, or **Waydroid actions** for the Waydroid shortcut.
-2. Set **Launch mode** to **Dual screen** for an app, or for the Waydroid shortcut in **Waydroid actions**.
+1. Open an Android app's menu, or the **Waydroid** row for the Waydroid shortcut.
+2. Set **Launch mode** to **Dual screen** for an app, or for the Waydroid shortcut in the **Waydroid** row.
 3. Confirm the dialog and wait for local resource preparation to finish.
 4. Close existing Waydroid launches before starting the enabled shortcut.
 
