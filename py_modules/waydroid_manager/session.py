@@ -6,11 +6,13 @@ import logging
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 from typing import Callable
 
 from .async_work import complete_thread
 from .audio_payload import AudioPayload
+from .codec_manifest import codec_files
 from .container import container_identity, container_pid, session_uses_socket
 from .control import Launch, ServiceControl
 from .display_payload import HWC_PATH, inspect_vendor
@@ -124,9 +126,11 @@ class LaunchSession:
                 files.update(await complete_thread(self.audio.files, self.services.run))
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 self.services.logger.info("Audio extension unavailable for this session: %s", error)
-            await complete_thread(self.overlay.acquire, files, external_relay,
-                                  self.services.run, launch.display, density_reference=density_reference,
-                                  native=native_display)
+            with tempfile.TemporaryDirectory(prefix="waydroid-manager-codec-") as staging:
+                files.update(await complete_thread(codec_files, self.config, Path(staging), self.services.run))
+                await complete_thread(self.overlay.acquire, files, external_relay,
+                                      self.services.run, launch.display, density_reference=density_reference,
+                                      native=native_display)
             capable = external_relay is not None
             self.capable = capable
             self.native_display = native_display
