@@ -19,7 +19,14 @@ owned_session_running() {
   timeout 5 "$service_helper" --check-session 2>/dev/null
 }
 
+loading_stage() {
+  if [ "$lease_owner" = 1 ] && [ -n "${WAYDROID_MANAGER_LOADING_STATUS:-}" ]; then
+    echo "$1" >"$WAYDROID_MANAGER_LOADING_STATUS" || true
+  fi
+}
+
 cleanup_session() {
+  loading_stage done
   "$service_helper" --release || true
 }
 trap cleanup_session EXIT
@@ -42,11 +49,13 @@ if [ "$lease_owner" = 1 ]; then
     "$WAYDROID_MANAGER_SESSION_RUNNER"
   owns_session=1
 fi
+loading_stage starting
 
 deadline=$((SECONDS + 180))
 ready=0
 while (( SECONDS < deadline )) && { [ "$lease_owner" != 1 ] || unit_active; }; do
   # Presentation commands can start a new session, so only query readiness here.
+  if owned_session_running; then loading_stage booting; fi
   if owned_session_running && timeout 5 waydroid app list 2>/dev/null | grep '^Name:' >/dev/null; then
     # The app list can respond before Android has unlocked the current user.
     if "$service_helper" --policy "$WAYDROID_MANAGER_MODE"; then
@@ -65,6 +74,8 @@ if [ "$ready" = 0 ] || { [ "$lease_owner" = 1 ] && ! unit_active; } || ! owned_s
 fi
 "$service_helper" --check-overlay || true
 
+loading_stage opening
 "$service_helper" --present
+loading_stage done
 
 "$service_helper" --wait-session

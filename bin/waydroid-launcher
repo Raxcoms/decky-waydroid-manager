@@ -41,6 +41,14 @@ shared_unit="waydroid-manager-shared-relay"
 mkdir -p -m 700 "$shared_dir"
 exec 9>"$shared_dir/relay.lock"
 flock 9
+# The first launch takes over the bottom screen right away, if it will show an app.
+loading_status="$shared_dir/loading-status"
+if [[ ! -f "$shared_ready" ]]; then
+  echo starting >"$loading_status"
+  "$launcher_dir/waydroid-loading-screen" --package "$package" --primary "$parent_socket" \
+    --status "$loading_status" >>"$log_dir/loading.log" 2>&1 &
+fi
+export WAYDROID_MANAGER_LOADING_STATUS="$loading_status"
 if [[ ! -S "$shared_socket" || ! -f "$shared_ready" ]]; then
   if systemctl --user is-active --quiet "$shared_unit"; then
     for _ in {1..50}; do
