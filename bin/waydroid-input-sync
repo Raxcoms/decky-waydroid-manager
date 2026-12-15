@@ -5,6 +5,22 @@ import stat
 import os
 import sys
 
+# Steam panels own the controller while open, so Android stops seeing it. The
+# handlers exist before the slow imports because these signals kill by default.
+pause = {"paused": "--paused" in sys.argv, "wake": None}
+
+
+def set_paused(value):
+    def handler(*_):
+        pause["paused"] = value
+        if pause["wake"]:
+            pause["wake"]()
+    return handler
+
+
+signal.signal(signal.SIGUSR1, set_paused(True))
+signal.signal(signal.SIGUSR2, set_paused(False))
+sys.argv = [argument for argument in sys.argv if argument != "--paused"]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 from waydroid_manager.container import registered_guest
 from waydroid_manager.proc import process_identity
@@ -40,19 +56,8 @@ def main() -> None:
     active = None
     layout = nodes = None
     stopping = False
-    paused = False
     changes = FileEvents([Path("/dev/input"), Path("/run/udev"), Path("/run/udev/data")], input_event)
-
-    def pause(value):
-        def handler(*_):
-            nonlocal paused
-            paused = value
-            changes.wake()
-        return handler
-
-    # Steam panels own the controller while open, so Android stops seeing it.
-    signal.signal(signal.SIGUSR1, pause(True))
-    signal.signal(signal.SIGUSR2, pause(False))
+    pause["wake"] = changes.wake
     last_error = None
     launch_handle = process_handle(launch)
     guest_handle = None
@@ -104,7 +109,7 @@ def main() -> None:
                         layout = RuntimeKeylayout(pid, root)
                         layout.open()
                         nodes = InputNodes(root)
-                    nodes.sync(controllers, shared, paused)
+                    nodes.sync(controllers, shared, pause["paused"])
                 else:
                     release()
                 last_error = None

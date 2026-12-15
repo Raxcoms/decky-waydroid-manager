@@ -163,9 +163,8 @@ class Plugin:
             "systemd-run", "--quiet", "--no-block", "--collect",
             "--unit=waydroid-manager-input-sync",
             str(self._input_sync()), str(launch.process[0]), launch.process[1], str(launch.display),
+            *(["--paused"] if self._input_paused else []),
         ])
-        if self._input_paused:
-            self._signal_input_sync()
 
     async def _prepare_launch(self, launch: Launch) -> None:
         self._runtime_updates.notify()
